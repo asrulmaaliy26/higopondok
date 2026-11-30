@@ -23,7 +23,22 @@ export const getStorageUrl = (path) => {
     return `${baseApiUrl}/api/media/drive-stream?id=${fileId}`;
   }
 
-  if (path.startsWith('http')) return path;
+  // Jika URL http tapi dari localhost tanpa port 8000 (misal dari asset('storage/...')), sesuaikan port
+  if (path.startsWith('http')) {
+    if (path.includes('localhost/storage/') && !path.includes(':8000')) {
+      const sub = path.split('/storage/')[1];
+      return `${baseApiUrl}/storage/${sub}`;
+    }
+    if (path.includes('127.0.0.1/storage/') && !path.includes(':8000')) {
+      const sub = path.split('/storage/')[1];
+      return `${baseApiUrl}/storage/${sub}`;
+    }
+    if (path.includes('/api/media/') && !path.includes('/api/media/drive-stream')) {
+      const sub = path.split('/api/media/')[1];
+      return `${baseApiUrl}/api/media/${sub}`;
+    }
+    return path;
+  }
   if (path.includes('QRISkantinalhidayah')) return `${baseApiUrl}/QRISkantinalhidayah.jpeg`;
   const cleanPath = path.startsWith('/storage/')
     ? path.substring(9)

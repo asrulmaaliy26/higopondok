@@ -14,7 +14,8 @@ class AppEventResource extends JsonResource
             if (str_starts_with($this->image_path, 'http')) {
                 $imageUrl = $this->image_path;
             } else {
-                $imageUrl = url('/api/media/' . ltrim($this->image_path, '/'));
+                $clean = ltrim(str_replace(['/storage/', 'storage/'], '', $this->image_path), '/');
+                $imageUrl = asset('storage/' . $clean);
             }
         }
 

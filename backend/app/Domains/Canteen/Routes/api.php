@@ -99,3 +99,4 @@ Route::get('/banners', [\App\Domains\Canteen\Controllers\CanteenBannerController
 Route::get('/pricing-config', [\App\Domains\Canteen\Controllers\OrderController::class, 'pricingConfig']);
 Route::get('/ai/support-contacts', [\App\Domains\Canteen\Controllers\AiChatOrderController::class, 'supportContacts']);
 Route::get('/media/drive-stream', [\App\Domains\Canteen\Controllers\MediaStreamController::class, 'stream']);
+Route::get('/media/{path}', [\App\Domains\Canteen\Controllers\MediaStreamController::class, 'servePublicFile'])->where('path', '.*');

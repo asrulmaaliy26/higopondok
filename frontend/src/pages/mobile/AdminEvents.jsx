@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from '../../lib/axios';
+import axios, { getStorageUrl } from '../../lib/axios';
 import { toast } from 'react-hot-toast';
 import { 
   Calendar, 
@@ -287,10 +287,18 @@ export default function AdminEvents() {
                     className="w-20 h-14 sm:w-24 sm:h-16 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shrink-0 overflow-hidden relative cursor-pointer group"
                     title="Klik untuk melihat pratinjau"
                   >
-                    {event.image_url ? (
+                    {(event.image_path || event.image_url) ? (
                       <img 
-                        src={event.image_url} 
+                        src={getStorageUrl(event.image_path || event.image_url)} 
                         alt={event.title} 
+                        onError={(e) => {
+                          const p = event.image_path || event.image_url;
+                          if (p && !e.target.dataset.fallback) {
+                            e.target.dataset.fallback = 'true';
+                            const clean = p.replace(/^https?:\/\/[^\/]+/, '').replace(/^\/?(api\/media\/|storage\/)/, '');
+                            e.target.src = `/api/media/${clean}`;
+                          }
+                        }}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform" 
                       />
                     ) : (
@@ -618,8 +626,16 @@ export default function AdminEvents() {
             {/* Banner Image */}
             <div className="relative w-full overflow-hidden bg-gray-100 dark:bg-gray-950 flex items-center justify-center">
               <img
-                src={previewEvent.image_url}
+                src={getStorageUrl(previewEvent.image_path || previewEvent.image_url)}
                 alt={previewEvent.title}
+                onError={(e) => {
+                  const p = previewEvent.image_path || previewEvent.image_url;
+                  if (p && !e.target.dataset.fallback) {
+                    e.target.dataset.fallback = 'true';
+                    const clean = p.replace(/^https?:\/\/[^\/]+/, '').replace(/^\/?(api\/media\/|storage\/)/, '');
+                    e.target.src = `/api/media/${clean}`;
+                  }
+                }}
                 className="w-full h-auto max-h-[75vh] object-contain"
               />
 

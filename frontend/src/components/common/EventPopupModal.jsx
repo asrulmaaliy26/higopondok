@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import axios from '../../lib/axios';
+import axios, { getStorageUrl } from '../../lib/axios';
 import { X, ExternalLink, Calendar } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
@@ -96,8 +96,16 @@ export default function EventPopupModal() {
           onClick={activeEvent.action_url ? handleBannerClick : undefined}
         >
           <img
-            src={activeEvent.image_url}
+            src={getStorageUrl(activeEvent.image_path || activeEvent.image_url)}
             alt={activeEvent.title || 'Event Liburan Higo Pondok'}
+            onError={(e) => {
+              const p = activeEvent.image_path || activeEvent.image_url;
+              if (p && !e.target.dataset.fallback) {
+                e.target.dataset.fallback = 'true';
+                const clean = p.replace(/^https?:\/\/[^\/]+/, '').replace(/^\/?(api\/media\/|storage\/)/, '');
+                e.target.src = `/api/media/${clean}`;
+              }
+            }}
             className="w-full h-auto max-h-[75vh] object-contain transition-transform duration-300 group-hover:scale-[1.01]"
             loading="eager"
           />

@@ -162,4 +162,31 @@ class MediaStreamController extends Controller
             'X-Drive-Cache' => 'MISS'
         ]);
     }
+
+    /**
+     * Stream file publik dari storage server (solusi anti-404 bila symlink belum dibuat di hosting/cPanel)
+     */
+    public function servePublicFile(string $path)
+    {
+        $cleanPath = ltrim(str_replace(['../', '..\\'], '', $path), '/');
+
+        // 1. Cek di storage disk public
+        if (\Illuminate\Support\Facades\Storage::disk('public')->exists($cleanPath)) {
+            return \Illuminate\Support\Facades\Storage::disk('public')->response($cleanPath, null, [
+                'Cache-Control' => 'public, max-age=86400',
+                'Access-Control-Allow-Origin' => '*',
+            ]);
+        }
+
+        // 2. Cek path fisik langsung di storage/app/public
+        $directPath = storage_path('app/public/' . $cleanPath);
+        if (file_exists($directPath)) {
+            return response()->file($directPath, [
+                'Cache-Control' => 'public, max-age=86400',
+                'Access-Control-Allow-Origin' => '*',
+            ]);
+        }
+
+        return response()->json(['message' => 'File tidak ditemukan di server: ' . $cleanPath], 404);
+    }
 }
