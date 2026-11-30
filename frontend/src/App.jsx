@@ -49,6 +49,7 @@ const TugasKurir = React.lazy(() => import('./pages/mobile/TugasKurir'));
 const Keranjang = React.lazy(() => import('./pages/mobile/Keranjang'));
 const AdminVouchers = React.lazy(() => import('./pages/mobile/AdminVouchers'));
 const AdminKeuangan = React.lazy(() => import('./pages/mobile/AdminKeuangan'));
+const AdminEvents = React.lazy(() => import('./pages/mobile/AdminEvents'));
 const Vouchers = React.lazy(() => import('./pages/mobile/Vouchers'));
 const PesanAiChat = React.lazy(() => import('./pages/mobile/PesanAiChat'));
 
@@ -327,6 +328,10 @@ function AdminKeuanganPage() {
   return <RoleGuard allowedRoles={[ROLES.SUPER_ADMIN]}><AdminKeuangan /></RoleGuard>;
 }
 
+function AdminEventsPage() {
+  return <RoleGuard allowedRoles={[ROLES.SUPER_ADMIN, ROLES.ADMIN]}><AdminEvents /></RoleGuard>;
+}
+
 function VouchersPage() {
   return <Vouchers />;
 }
@@ -470,6 +475,20 @@ const adminKeuanganRoute = createRoute({
   component: AdminKeuanganPage,
 });
 
+const adminEventsRoute = createRoute({
+  getParentRoute: () => dashboardRoute,
+  path: '/admin/events',
+  component: AdminEventsPage,
+});
+
+const publicAdminEventsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/events',
+  component: function PublicAdminEventsRedirect() {
+    return <Navigate to="/dashboard/admin/events" replace />;
+  },
+});
+
 const vouchersRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: '/vouchers',
@@ -517,6 +536,7 @@ const routeTree = rootRoute.addChildren([
   publicUsersRoute,
   publicPertokoanRoute,
   publicAdminPesananRoute,
+  publicAdminEventsRoute,
   publicPesanAiChatRoute,
   dashboardRoute.addChildren([
     dashboardIndexRoute, 
@@ -524,6 +544,7 @@ const routeTree = rootRoute.addChildren([
     pertokoanRoute,
     adminPesananRoute,
     adminKeuanganRoute,
+    adminEventsRoute,
     adminLogsRoute,
     adminVouchersRoute,
     vouchersRoute,

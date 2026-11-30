@@ -2148,6 +2148,14 @@ export default function AdminPesanan() {
                                       ✨ {order.custom_notes}
                                     </div>
                                   )}
+                                    {order.price_history?.found && (
+                                      <div className="text-[10px] text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 border border-amber-300 dark:border-amber-800 flex items-start gap-1.5 my-1 rounded-none shadow-2xs">
+                                        <span className="shrink-0 text-amber-600 dark:text-amber-400 font-bold">💡</span>
+                                        <span className="break-words">
+                                          <strong>Catatan sistem:</strong> {order.price_history.system_note || `Barang ini terakhir dibeli seharga ${order.price_history.formatted_price} pada ${order.price_history.formatted_date}.`}
+                                        </span>
+                                      </div>
+                                    )}
                                   {order.admin_notes && (
                                     <div className="text-[10px] font-semibold text-amber-900 dark:text-amber-200 bg-amber-50/80 dark:bg-amber-950/60 p-1 border border-amber-200 dark:border-amber-800 flex items-start justify-between gap-1">
                                       <div className="flex items-start gap-1 min-w-0">
@@ -5459,6 +5467,36 @@ export default function AdminPesanan() {
                   ))}
                 </select>
               </div>
+
+              {/* Rekomendasi Riwayat Harga Terakhir (Smart Price History) */}
+              {activeOrderForSetPrice.price_history?.found && (
+                <div className="bg-amber-50 dark:bg-amber-950/40 p-2 border border-amber-300 dark:border-amber-800 rounded-none flex items-center justify-between gap-2 shadow-2xs">
+                  <div className="flex items-start gap-1.5 min-w-0">
+                    <span className="text-amber-600 dark:text-amber-400 font-bold shrink-0 text-sm">💡</span>
+                    <div className="text-[11px] text-amber-900 dark:text-amber-200 min-w-0">
+                      <span className="block text-[9.5px] font-bold text-amber-700 dark:text-amber-400 uppercase">
+                        Riwayat Terakhir Ditemukan:
+                      </span>
+                      <div className="font-bold">
+                        <span className="font-mono text-xs text-amber-950 dark:text-amber-100">
+                          {activeOrderForSetPrice.price_history.formatted_price}
+                        </span>
+                        <span className="text-[10px] text-amber-700 dark:text-amber-300 font-normal ml-1">
+                          ({activeOrderForSetPrice.price_history.formatted_date})
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setNewPriceInput(String(Math.round(activeOrderForSetPrice.price_history.product_price)))}
+                    className="px-2 py-1 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold text-[10px] rounded-none shrink-0 cursor-pointer shadow-2xs"
+                    title="Gunakan nominal ini langsung ke input harga"
+                  >
+                    Pakai Harga Ini
+                  </button>
+                </div>
+              )}
 
               {/* Input Harga Produk */}
               <div>

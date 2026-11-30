@@ -97,6 +97,7 @@ class Order extends Model
         'hpp',
         'canteen_profit',
         'is_pindahan',
+        'price_history',
     ];
 
     protected static function booted()
@@ -435,6 +436,19 @@ class Order extends Model
     public function getIsPindahanAttribute(): bool
     {
         return $this->isPindahan();
+    }
+
+    /**
+     * Aksesor riwayat harga terakhir cerdas untuk pesanan khusus (Smart Price History)
+     */
+    public function getPriceHistoryAttribute(): ?array
+    {
+        if (!$this->is_custom && empty($this->custom_notes)) {
+            return null;
+        }
+
+        return app(\App\Domains\Canteen\Services\SmartPriceHistoryService::class)
+            ->findLatestPrice($this->custom_notes, $this->custom_items, $this->id);
     }
 
     /**

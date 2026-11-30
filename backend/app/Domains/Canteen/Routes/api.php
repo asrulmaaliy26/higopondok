@@ -52,6 +52,7 @@ Route::middleware(['auth:sanctum', 'impersonate'])->group(function () {
         Route::get('/canteen/santri-list', [\App\Domains\Canteen\Controllers\OrderController::class, 'getSantriList']);
         Route::post('/canteen/orders/manual', [\App\Domains\Canteen\Controllers\OrderController::class, 'createOrderByCanteen']);
         Route::put('/canteen/orders/{id}/custom-price', [\App\Domains\Canteen\Controllers\OrderController::class, 'setCustomOrderPrice']);
+        Route::get('/canteen/orders/smart-price-history', [\App\Domains\Canteen\Controllers\OrderController::class, 'getSmartPriceHistory']);
         
         Route::get('/couriers', [\App\Domains\Canteen\Controllers\OrderController::class, 'getCouriers']);
 

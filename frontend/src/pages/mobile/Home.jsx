@@ -36,6 +36,7 @@ import PromoBannerCarousel from '../../components/common/PromoBannerCarousel';
 import ThemeToggle from '../../components/ui/ThemeToggle';
 import PublicBottomNav from '../../components/layout/mobile/PublicBottomNav';
 import { ProductOptionModal } from '../../components/modals/ProductOptionModal';
+import EventPopupModal from '../../components/common/EventPopupModal';
 
 const hasVariants = (product) => {
   const cfg = product?.variant_config;
@@ -714,6 +715,9 @@ export default function Home() {
 
       {/* 9. MOBILE BOTTOM NAVIGATION */}
       <PublicBottomNav />
+
+      {/* Modal Popup Banner Event Liburan (Sesuai Konfigurasi Superadmin) */}
+      <EventPopupModal />
 
       {/* Product Option Modal (Varian Dinamis & Preset) */}
       <ProductOptionModal

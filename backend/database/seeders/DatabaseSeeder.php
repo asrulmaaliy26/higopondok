@@ -17,6 +17,7 @@ class DatabaseSeeder extends Seeder
             OrderSeeder::class,
             TodayOrdersSeeder::class,
             VoucherSeeder::class,
+            AppEventSeeder::class,
         ]);
 
         // Ensure default Google Drive storage account is seeded

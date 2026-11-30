@@ -1540,6 +1540,14 @@ ${itemsListText}
                   <span className="break-words"><strong>Catatan Kurir/User:</strong> {order.custom_notes}</span>
                 </div>
               )}
+              {order.price_history?.found && (
+                <div className="text-[10px] text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 border border-amber-300 dark:border-amber-800 flex items-start gap-1.5 mb-1 rounded-none shadow-2xs">
+                  <span className="shrink-0 text-amber-600 dark:text-amber-400 font-bold">💡</span>
+                  <span className="break-words">
+                    <strong>Catatan sistem:</strong> {order.price_history.system_note || `Barang ini terakhir dibeli seharga ${order.price_history.formatted_price} pada ${order.price_history.formatted_date}.`}
+                  </span>
+                </div>
+              )}
               {order.admin_notes && (
                 <div className="text-[10px] font-semibold text-blue-900 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/40 px-1.5 py-0.5 border border-blue-200 dark:border-blue-800 rounded-none mb-1">
                   📌 <strong>Catatan Admin/User:</strong> {order.admin_notes}
@@ -1999,6 +2007,14 @@ ${itemsListText}
                 {o.custom_notes && o.custom_notes.trim() !== o.order_notes?.trim() && (
                   <div className="text-[10px] font-medium text-purple-800 dark:text-purple-300 pb-0.5">
                     ✨ {o.custom_notes}
+                  </div>
+                )}
+                {o.price_history?.found && (
+                  <div className="text-[10px] text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 border border-amber-300 dark:border-amber-800 flex items-start gap-1.5 my-1 rounded-none shadow-2xs">
+                    <span className="shrink-0 text-amber-600 dark:text-amber-400 font-bold">💡</span>
+                    <span className="break-words">
+                      <strong>Catatan sistem:</strong> {o.price_history.system_note || `Barang ini terakhir dibeli seharga ${o.price_history.formatted_price} pada ${o.price_history.formatted_date}.`}
+                    </span>
                   </div>
                 )}
 
@@ -4139,6 +4155,36 @@ ${itemsListText}
                   ))}
                 </select>
               </div>
+
+              {/* Rekomendasi Riwayat Harga Terakhir (Smart Price History) */}
+              {activeOrderForSetPrice.price_history?.found && (
+                <div className="bg-amber-50 dark:bg-amber-950/40 p-2 border border-amber-300 dark:border-amber-800 rounded-none flex items-center justify-between gap-2 shadow-2xs">
+                  <div className="flex items-start gap-1.5 min-w-0">
+                    <span className="text-amber-600 dark:text-amber-400 font-bold shrink-0 text-sm">💡</span>
+                    <div className="text-[11px] text-amber-900 dark:text-amber-200 min-w-0">
+                      <span className="block text-[9.5px] font-bold text-amber-700 dark:text-amber-400 uppercase">
+                        Riwayat Terakhir Ditemukan:
+                      </span>
+                      <div className="font-bold">
+                        <span className="font-mono text-xs text-amber-950 dark:text-amber-100">
+                          {activeOrderForSetPrice.price_history.formatted_price}
+                        </span>
+                        <span className="text-[10px] text-amber-700 dark:text-amber-300 font-normal ml-1">
+                          ({activeOrderForSetPrice.price_history.formatted_date})
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setNewPriceInput(String(Math.round(activeOrderForSetPrice.price_history.product_price)))}
+                    className="px-2 py-1 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold text-[10px] rounded-none shrink-0 cursor-pointer shadow-2xs"
+                    title="Gunakan nominal ini langsung ke input harga"
+                  >
+                    Pakai Harga Ini
+                  </button>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Harga Produk / Barang Asli (Rp) <span className="text-red-500">*</span></label>

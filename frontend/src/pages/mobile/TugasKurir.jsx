@@ -2112,6 +2112,14 @@ export default function TugasKurir() {
                                     <span className="break-words"><strong>Catatan Kurir:</strong> {order.custom_notes}</span>
                                   </div>
                                 )}
+                                {order.price_history?.found && (
+                                  <div className="text-[10.5px] text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 border border-amber-300 dark:border-amber-800 flex items-start gap-1.5 mb-1 rounded-none shadow-2xs">
+                                    <span className="shrink-0 text-amber-600 dark:text-amber-400 font-bold">💡</span>
+                                    <span className="break-words">
+                                      <strong>Catatan sistem:</strong> {order.price_history.system_note || `Barang ini terakhir dibeli seharga ${order.price_history.formatted_price} pada ${order.price_history.formatted_date}.`}
+                                    </span>
+                                  </div>
+                                )}
                                 {order.admin_notes && (
                                   <div className="text-[10.5px] font-semibold text-blue-900 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/40 px-1.5 py-0.5 border border-blue-200 dark:border-blue-800 mb-1 rounded-none">
                                     📌 <strong>Catatan Admin/User:</strong> {order.admin_notes}
@@ -2495,6 +2503,14 @@ export default function TugasKurir() {
                               <span className="break-words"><strong>Catatan Kurir:</strong> {order.custom_notes}</span>
                             </div>
                           )}
+                                {order.price_history?.found && (
+                                  <div className="text-[10.5px] text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 border border-amber-300 dark:border-amber-800 flex items-start gap-1.5 mb-1 rounded-none shadow-2xs">
+                                    <span className="shrink-0 text-amber-600 dark:text-amber-400 font-bold">💡</span>
+                                    <span className="break-words">
+                                      <strong>Catatan sistem:</strong> {order.price_history.system_note || `Barang ini terakhir dibeli seharga ${order.price_history.formatted_price} pada ${order.price_history.formatted_date}.`}
+                                    </span>
+                                  </div>
+                                )}
                           {order.admin_notes && (
                             <div className="text-[10.5px] font-semibold text-blue-900 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/40 p-1.5 border border-blue-200 dark:border-blue-800 rounded-none mb-1">
                               📌 <strong>Catatan Admin/User:</strong> {order.admin_notes}

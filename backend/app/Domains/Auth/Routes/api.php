@@ -20,6 +20,9 @@ use App\Domains\Admin\Controllers\AdminFinanceController;
 // Public GET callback for Google Drive OAuth Popup
 Route::get('/admin/gdrive-accounts/oauth-callback', [GoogleDriveStorageController::class, 'handleOAuthCallback']);
 
+// Public Event Liburan & Popup Banner Aktif untuk Beranda
+Route::get('/app-events/active', [\App\Domains\Admin\Controllers\AppEventController::class, 'active']);
+
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me', [AuthController::class, 'me']);
@@ -101,6 +104,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/admin/orders/{id}/status', [\App\Domains\Admin\Controllers\AdminOrderController::class, 'updateStatus']);
         Route::put('/admin/orders/{id}/notes', [\App\Domains\Admin\Controllers\AdminOrderController::class, 'updateAdminNotes']);
         Route::put('/admin/orders/{id}/custom-price', [\App\Domains\Admin\Controllers\AdminOrderController::class, 'setCustomOrderPrice']);
+        Route::get('/admin/orders/smart-price-history', [\App\Domains\Admin\Controllers\AdminOrderController::class, 'getSmartPriceHistory']);
         Route::post('/admin/orders/{id}/payment-proof', [\App\Domains\Admin\Controllers\AdminOrderController::class, 'uploadPaymentProof']);
         Route::delete('/admin/orders/{id}/proof', [\App\Domains\Admin\Controllers\AdminOrderController::class, 'deleteProof']);
         Route::get('/admin/orders/trash', [\App\Domains\Admin\Controllers\AdminOrderController::class, 'trash']);
@@ -125,5 +129,13 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/admin/vouchers/{id}/status', [\App\Domains\Canteen\Controllers\VoucherController::class, 'toggleStatus']);
         Route::delete('/admin/vouchers/{id}', [\App\Domains\Canteen\Controllers\VoucherController::class, 'destroy']);
         Route::get('/admin/vouchers/santri-options', [\App\Domains\Canteen\Controllers\VoucherController::class, 'santriOptions']);
+
+        // Admin Event Liburan & Popup Banner Management
+        Route::get('/admin/app-events', [\App\Domains\Admin\Controllers\AppEventController::class, 'index']);
+        Route::post('/admin/app-events', [\App\Domains\Admin\Controllers\AppEventController::class, 'store']);
+        Route::get('/admin/app-events/{id}', [\App\Domains\Admin\Controllers\AppEventController::class, 'show']);
+        Route::match(['put', 'post'], '/admin/app-events/{id}', [\App\Domains\Admin\Controllers\AppEventController::class, 'update']);
+        Route::patch('/admin/app-events/{id}/toggle', [\App\Domains\Admin\Controllers\AppEventController::class, 'toggleActive']);
+        Route::delete('/admin/app-events/{id}', [\App\Domains\Admin\Controllers\AppEventController::class, 'destroy']);
     });
 });

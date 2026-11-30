@@ -1539,4 +1539,18 @@ class AdminOrderController extends Controller
             ]);
         });
     }
+
+    /**
+     * Dapatkan riwayat harga terakhir cerdas untuk pesanan khusus (Smart Price History)
+     */
+    public function getSmartPriceHistory(Request $request)
+    {
+        $query = $request->query('query', '');
+        $orderId = $request->query('order_id');
+
+        $result = app(\App\Domains\Canteen\Services\SmartPriceHistoryService::class)
+            ->findLatestPrice($query, null, $orderId ? (int)$orderId : null);
+
+        return response()->json($result);
+    }
 }
