@@ -72,6 +72,13 @@ Route::middleware(['auth:sanctum', 'impersonate'])->group(function () {
         Route::put('/courier/orders/{id}/cancel', [\App\Domains\Canteen\Controllers\OrderController::class, 'courierCancelOrder']);
     });
 
+    // Shared Custom Order Courier Transfer routes (Kurir, Kantin, Admin, Super Admin)
+    Route::middleware('role:kurir|kantin|admin|super_admin')->group(function () {
+        Route::get('/courier/peers', [\App\Domains\Canteen\Controllers\OrderController::class, 'getCourierPeers']);
+        Route::put('/courier/orders/{id}/transfer-courier', [\App\Domains\Canteen\Controllers\OrderController::class, 'transferCustomOrderCourier']);
+        Route::get('/courier/orders/{id}/courier-transfers', [\App\Domains\Canteen\Controllers\OrderController::class, 'getOrderCourierTransfers']);
+    });
+
     // User routes
     Route::post('/orders', [\App\Domains\Canteen\Controllers\OrderController::class, 'store']);
     Route::post('/orders/batch', [\App\Domains\Canteen\Controllers\OrderController::class, 'batchStore']);

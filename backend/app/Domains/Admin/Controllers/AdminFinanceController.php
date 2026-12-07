@@ -188,6 +188,7 @@ class AdminFinanceController extends Controller
         $payrollTotalCourier1 = 0;
         $payrollTotalCourier2 = 0;
         $payrollTotalCouriers = 0;
+        $payrollCouriersMap = [];
         $payrollTotalAdminGross = 0;
         $payrollTotalAdminNet = 0;
         $payrollTotalExpenses = 0;
@@ -250,6 +251,25 @@ class AdminFinanceController extends Controller
             $payrollTotalCourier1 += $c1Fee;
             $payrollTotalCourier2 += $c2Fee;
             $payrollTotalCouriers += $dayTotalDeliveryFee;
+
+            // Akumulasi dinamis seluruh kurir (termasuk kurir baru selain ID 12 & 794)
+            foreach (($dItem['couriers'] ?? []) as $cItem) {
+                $cid = (int) ($cItem['courier_id'] ?? 0);
+                if (!isset($payrollCouriersMap[$cid])) {
+                    $payrollCouriersMap[$cid] = [
+                        'courier_id' => $cid,
+                        'courier_name' => $cItem['courier_name'] ?? ($cid ? "Kurir #{$cid}" : 'Tanpa Kurir'),
+                        'order_count' => 0,
+                        'delivery_fee' => 0.0,
+                        'courier_cut_to_admin' => 0.0,
+                        'gross_delivery_fee' => 0.0,
+                    ];
+                }
+                $payrollCouriersMap[$cid]['order_count'] += (int) ($cItem['order_count'] ?? 0);
+                $payrollCouriersMap[$cid]['delivery_fee'] += (float) ($cItem['delivery_fee'] ?? 0);
+                $payrollCouriersMap[$cid]['courier_cut_to_admin'] += (float) ($cItem['courier_cut_to_admin'] ?? 0);
+                $payrollCouriersMap[$cid]['gross_delivery_fee'] += (float) ($cItem['gross_delivery_fee'] ?? 0);
+            }
             $payrollTotalAdminGross += $adminGrossFee;
             $payrollTotalAdminNet += $adminNetIncome;
             $payrollTotalExpenses += $dayExpenses;
@@ -303,6 +323,9 @@ class AdminFinanceController extends Controller
             ];
         }
 
+        $couriersBreakdown = array_values($payrollCouriersMap);
+        usort($couriersBreakdown, fn ($a, $b) => $b['delivery_fee'] <=> $a['delivery_fee']);
+
         $payrollRecap = [
             'summary' => [
                 'total_profit' => $payrollTotalProfit,
@@ -313,6 +336,7 @@ class AdminFinanceController extends Controller
                 'total_courier_1' => $payrollTotalCourier1,
                 'total_courier_2' => $payrollTotalCourier2,
                 'total_couriers' => $payrollTotalCouriers,
+                'couriers_breakdown' => $couriersBreakdown,
                 'total_admin_gross' => $payrollTotalAdminGross,
                 'total_admin_net' => $payrollTotalAdminNet,
                 'total_expenses' => $payrollTotalExpenses,

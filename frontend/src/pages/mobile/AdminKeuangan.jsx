@@ -1544,36 +1544,65 @@ export default function AdminKeuangan() {
                       </div>
                     </div>
 
-                    {/* 2. Ongkir Pengantaran Kurir */}
-                    <div className="bg-sky-50/50 dark:bg-sky-950/20 border border-sky-200/80 dark:border-sky-900/40 p-2.5 rounded-none">
-                      <div className="flex items-center justify-between border-b border-sky-200/60 dark:border-sky-900/30 pb-1.5 mb-2">
-                        <div className="flex items-center gap-1 text-[11px] font-black uppercase text-sky-900 dark:text-sky-300">
-                          <Bike className="w-3.5 h-3.5 text-sky-600" />
+                    {/* 2. Ongkir Pengantaran Kurir (Dinamis Seluruh Kurir) */}
+                    <div className="bg-green-50/50 dark:bg-green-950/20 border border-green-200/80 dark:border-green-900/40 p-2.5 rounded-none">
+                      <div className="flex items-center justify-between border-b border-green-200/60 dark:border-green-900/30 pb-1.5 mb-2">
+                        <div className="flex items-center gap-1 text-[11px] font-black uppercase text-green-900 dark:text-green-300">
+                          <Bike className="w-3.5 h-3.5 text-green-600" />
                           <span>Ongkir Kurir</span>
                         </div>
-                        <div className="text-xs font-black font-mono text-sky-800 dark:text-sky-300">
+                        <div className="text-xs font-black font-mono text-green-800 dark:text-green-300">
                           {formatRp(payrollSummary.total_couriers)}
                         </div>
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono">
-                        <div className="p-1.5 bg-white dark:bg-gray-900 border border-sky-100 dark:border-sky-900/30">
-                          <div className="text-[10px] font-sans font-bold text-gray-500 flex items-center justify-between">
-                            <span>🛵 Kurir 1 (Faris)</span>
+                      {Array.isArray(payrollSummary.couriers_breakdown) && payrollSummary.couriers_breakdown.length > 0 ? (
+                        <div className="border border-green-200/70 dark:border-green-900/40 bg-white dark:bg-gray-900 overflow-x-auto">
+                          <table className="w-full text-[11px] border-collapse">
+                            <thead>
+                              <tr className="bg-green-50 dark:bg-green-950/40 text-[9.5px] text-green-800 dark:text-green-300 border-b border-green-200/70 dark:border-green-900/40">
+                                <th className="text-left px-2 py-1 font-bold">Kurir</th>
+                                <th className="text-right px-2 py-1 font-bold font-mono">Antar</th>
+                                <th className="text-right px-2 py-1 font-bold font-mono">Hak Ongkir</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                              {payrollSummary.couriers_breakdown.map((c) => (
+                                <tr key={c.courier_id}>
+                                  <td className="px-2 py-1 font-semibold text-gray-800 dark:text-gray-200 truncate max-w-[140px]">
+                                    {c.courier_name}
+                                  </td>
+                                  <td className="px-2 py-1 text-right font-mono text-gray-600 dark:text-gray-400">
+                                    {c.order_count}
+                                  </td>
+                                  <td className="px-2 py-1 text-right font-mono font-bold text-green-900 dark:text-green-200">
+                                    {formatRp(c.delivery_fee)}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono">
+                          <div className="p-1.5 bg-white dark:bg-gray-900 border border-green-100 dark:border-green-900/30">
+                            <div className="text-[10px] font-sans font-bold text-gray-500 flex items-center justify-between">
+                              <span>Kurir 1 (Faris)</span>
+                            </div>
+                            <div className="text-xs font-black text-green-900 dark:text-green-200 mt-0.5">
+                              {formatRp(payrollSummary.total_courier_1)}
+                            </div>
                           </div>
-                          <div className="text-xs font-black text-sky-900 dark:text-sky-200 mt-0.5">
-                            {formatRp(payrollSummary.total_courier_1)}
+                          <div className="p-1.5 bg-white dark:bg-gray-900 border border-green-100 dark:border-green-900/30">
+                            <div className="text-[10px] font-sans font-bold text-gray-500 flex items-center justify-between">
+                              <span>Kurir 2 (Feri)</span>
+                            </div>
+                            <div className="text-xs font-black text-green-900 dark:text-green-200 mt-0.5">
+                              {formatRp(payrollSummary.total_courier_2)}
+                            </div>
                           </div>
                         </div>
-                        <div className="p-1.5 bg-white dark:bg-gray-900 border border-sky-100 dark:border-sky-900/30">
-                          <div className="text-[10px] font-sans font-bold text-gray-500 flex items-center justify-between">
-                            <span>🛵 Kurir 2 (Feri)</span>
-                          </div>
-                          <div className="text-xs font-black text-sky-900 dark:text-sky-200 mt-0.5">
-                            {formatRp(payrollSummary.total_courier_2)}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="mt-1.5 text-[9.5px] text-sky-700 dark:text-sky-400 font-sans flex items-center justify-between">
+                      )}
+                      <div className="mt-1.5 text-[9.5px] text-green-700 dark:text-green-400 font-sans flex items-center justify-between">
                         <span>Hak bersih pengantaran santri</span>
                         <span className="font-bold font-mono">{summary.total_orders || 0} pengantaran</span>
                       </div>

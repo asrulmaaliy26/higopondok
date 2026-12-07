@@ -150,6 +150,39 @@ class WhatsAppNotificationService
     }
 
     /**
+     * Notify target courier when a custom order is transferred to them.
+     */
+    public static function notifyCourierOrderTransferred(Order $order, User $toCourier, ?User $fromCourier = null, ?string $reason = null): void
+    {
+        $phone = $toCourier->phone ?? null;
+        if (!$phone) {
+            return;
+        }
+
+        $santri = $order->recipient_santri_name ?: ($order->user->santri_name ?? ($order->user->name ?? 'Santri'));
+        $room = $order->recipient_santri_room ?: ($order->delivery_location ?: '-');
+        $fromName = $fromCourier ? $fromCourier->name : 'Antrean Bebas';
+        $statusLabel = match ($order->status) {
+            'pending' => 'Menunggu',
+            'processing' => 'Diproses / Diantar',
+            'cancelled' => 'Dibatalkan',
+            default => strtoupper((string) $order->status),
+        };
+        $reasonLine = $reason ? "\nCatatan oper: _{$reason}_" : '';
+        $proofWarning = !empty($order->proof_of_purchase)
+            ? "\n⚠️ *Catatan:* Struk belanja sudah diunggah oleh kurir sebelumnya. Pastikan koordinasi barang & talangan."
+            : '';
+
+        $msg = "*HIGO PONDOK — Oper Tugas Pesanan Khusus*\n\n"
+            . "Halo *{$toCourier->name}*,\n"
+            . "Pesanan Khusus *#{$order->id}* untuk *{$santri}* ({$room}) telah dipindahkan kepada Anda dari *{$fromName}*.\n"
+            . "Status saat ini: *{$statusLabel}*{$reasonLine}{$proofWarning}\n\n"
+            . "Silakan cek menu *Tugas Kurir* di aplikasi Higo Pondok.";
+
+        self::sendMessage($phone, $msg);
+    }
+
+    /**
      * Notify Wali when wallet top-up is approved.
      */
     public static function notifyWalletTopupApproved(User $user, float $amount): void

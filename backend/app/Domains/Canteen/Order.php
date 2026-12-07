@@ -134,6 +134,11 @@ class Order extends Model
         return $this->belongsTo(User::class, 'courier_id');
     }
 
+    public function courierTransfers()
+    {
+        return $this->hasMany(OrderCourierTransfer::class)->latest('id');
+    }
+
     /**
      * Kirim notifikasi email latar belakang saat pesanan berstatus selesai (completed)
      */

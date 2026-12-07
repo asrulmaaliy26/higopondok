@@ -5,8 +5,10 @@ namespace App\Domains\Admin\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Domains\Canteen\Order;
+use App\Domains\Canteen\OrderCourierTransfer;
 use App\Domains\Canteen\OrderItem;
 use App\Domains\Canteen\Canteen;
+use App\Domains\Canteen\Services\WhatsAppNotificationService;
 use App\Domains\Auth\User;
 use App\Domains\Admin\ActivityLog;
 use App\Domains\Admin\Requests\AdminUploadPaymentProofRequest;
@@ -23,6 +25,7 @@ class AdminOrderController extends Controller
     public function index(Request $request)
     {
         $query = Order::with(['user', 'canteen.couriers:users.id,users.name', 'canteen', 'courier', 'items.product'])
+            ->withCount('courierTransfers')
             ->orderBy('is_priority', 'desc')
             ->orderBy('created_at', 'desc');
 
@@ -663,34 +666,61 @@ class AdminOrderController extends Controller
             'status' => 'nullable|in:pending,processing,completed,cancelled',
             'payment_status' => 'nullable|in:unpaid,waiting_confirmation,paid',
             'courier_id' => 'nullable|integer',
+            'clear_courier' => 'nullable|boolean',
+            'transfer_reason' => 'nullable|string|max:255',
             'target_date' => 'nullable|date',
         ]);
 
         return DB::transaction(function () use ($request, $id) {
-            $order = Order::with(['items.product', 'canteen.couriers:users.id,users.name', 'user'])->findOrFail($id);
+            $order = Order::with(['items.product', 'canteen.couriers:users.id,users.name', 'user'])->lockForUpdate()->findOrFail($id);
             $orderId = $order->id;
             $prevStatus = $order->status;
             $prevPaymentStatus = $order->payment_status;
+            $prevCourierId = $order->courier_id;
             $newStatus = $request->input('status', $prevStatus);
             $newPaymentStatus = $request->input('payment_status', $prevPaymentStatus);
             $canteen = $order->canteen;
             $canteenName = $canteen ? $canteen->name : "Kantin #{$order->canteen_id}";
             $customerName = $order->user ? $order->user->name : "User #{$order->user_id}";
+            $isCustom = (bool) $order->is_custom;
 
             // Jika status pembayaran ditandai paid dan status pesanan saat ini pending (dan status tidak diubah manual), otomatis lanjutkan ke processing
             if ($newPaymentStatus === 'paid' && $prevStatus === 'pending' && !$request->has('status')) {
                 $newStatus = 'processing';
             }
 
-            if ($prevStatus === $newStatus && $prevPaymentStatus === $newPaymentStatus && !$request->has('courier_id') && !$request->filled('target_date')) {
+            if ($prevStatus === $newStatus && $prevPaymentStatus === $newPaymentStatus && !$request->has('courier_id') && !$request->boolean('clear_courier') && !$request->filled('target_date')) {
                 return response()->json([
                     'message' => 'Status pesanan tidak berubah',
-                    'order' => $order
+                    'order' => $order->loadCount('courierTransfers')
                 ]);
             }
 
-            // Validasi & penugasan kurir otomatis jika status diubah menjadi processing (atau dilanjutkan dari cancelled/pending)
-            if ($newStatus === 'processing') {
+            // Penanganan kurir fleksibel untuk Pesanan Khusus (boleh pindah di semua status kecuali completed)
+            if ($isCustom) {
+                $wantsCourierChange = $request->has('courier_id') || $request->boolean('clear_courier');
+                if ($wantsCourierChange) {
+                    if ($newStatus === 'completed') {
+                        return response()->json([
+                            'message' => 'Pesanan khusus berstatus Selesai (completed), kurir tidak dapat dipindahkan.'
+                        ], 400);
+                    }
+
+                    if ($request->boolean('clear_courier') || $request->input('courier_id') === null || $request->input('courier_id') === '') {
+                        $order->courier_id = null;
+                    } else {
+                        $targetCourier = User::find((int) $request->courier_id);
+                        if (!$targetCourier || !$targetCourier->hasRole('kurir')) {
+                            return response()->json([
+                                'message' => 'Kurir tujuan tidak ditemukan atau bukan ber-role Kurir.'
+                            ], 422);
+                        }
+                        $order->courier_id = $targetCourier->id;
+                    }
+                }
+                // PENTING: Jangan menimpa courier_id pesanan khusus dengan kurir default toko saat status menjadi processing!
+            } elseif ($newStatus === 'processing') {
+                // Validasi & penugasan kurir otomatis untuk pesanan reguler
                 $assignedCouriers = DB::table('canteen_couriers')
                     ->where('canteen_id', $order->canteen_id)
                     ->pluck('courier_id')
@@ -857,6 +887,32 @@ class AdminOrderController extends Controller
 
             $order->save();
 
+            // Catat audit trail jika kurir pesanan khusus berpindah melalui Admin
+            if ($isCustom && (int) ($prevCourierId ?? 0) !== (int) ($order->courier_id ?? 0)) {
+                $prevCourierObj = $prevCourierId ? User::find($prevCourierId) : null;
+                $newCourierObj = $order->courier_id ? User::find($order->courier_id) : null;
+                $transferReason = $request->input('transfer_reason') ?: "Dipindahkan oleh Admin {$request->user()->name}";
+
+                OrderCourierTransfer::create([
+                    'order_id' => $order->id,
+                    'from_courier_id' => $prevCourierId,
+                    'to_courier_id' => $order->courier_id,
+                    'transferred_by_user_id' => $request->user()->id,
+                    'order_status_at_transfer' => $order->status,
+                    'had_purchase_proof' => !empty($order->proof_of_purchase),
+                    'reason' => $transferReason,
+                ]);
+
+                if ($newCourierObj) {
+                    WhatsAppNotificationService::notifyCourierOrderTransferred(
+                        $order,
+                        $newCourierObj,
+                        $prevCourierObj,
+                        $transferReason
+                    );
+                }
+            }
+
             $courierAssignedMsg = '';
             if ($order->courier_id) {
                 $courierUser = \App\Domains\Auth\User::find($order->courier_id);
@@ -875,7 +931,7 @@ class AdminOrderController extends Controller
 
             return response()->json([
                 'message' => "Status pesanan #{$orderId} berhasil diperbarui.{$courierAssignedMsg}{$dateChangeMsg}",
-                'order' => $order->load(['user', 'canteen.couriers:users.id,users.name', 'courier', 'items.product'])
+                'order' => $order->load(['user', 'canteen.couriers:users.id,users.name', 'courier', 'items.product'])->loadCount('courierTransfers')
             ]);
         });
     }
@@ -1178,13 +1234,22 @@ class AdminOrderController extends Controller
                 $prevPaymentStatus = $order->payment_status;
                 $canteen = $order->canteen;
 
-                // Courier assignment if status processing
+                $prevCourierId = $order->courier_id;
+                $isCustomOrder = (bool) $order->is_custom;
+
+                // Courier assignment
                 $effectiveStatus = $newStatus;
                 if ($newPaymentStatus === 'paid' && $prevStatus === 'pending' && !$effectiveStatus) {
                     $effectiveStatus = 'processing';
                 }
 
-                if ($effectiveStatus === 'processing') {
+                if ($isCustomOrder) {
+                    $targetFinalStatus = $effectiveStatus ?: $prevStatus;
+                    if ($courierId && $targetFinalStatus !== 'completed') {
+                        $order->courier_id = (int)$courierId;
+                    }
+                    // Jangan menimpa courier_id pesanan khusus yang sudah ditugaskan
+                } elseif ($effectiveStatus === 'processing') {
                     $assignedCouriers = DB::table('canteen_couriers')
                         ->where('canteen_id', $order->canteen_id)
                         ->pluck('courier_id')
@@ -1206,6 +1271,18 @@ class AdminOrderController extends Controller
                     }
                 } elseif ($courierId) {
                     $order->courier_id = (int)$courierId;
+                }
+
+                if ($isCustomOrder && (int) ($prevCourierId ?? 0) !== (int) ($order->courier_id ?? 0)) {
+                    OrderCourierTransfer::create([
+                        'order_id' => $order->id,
+                        'from_courier_id' => $prevCourierId,
+                        'to_courier_id' => $order->courier_id,
+                        'transferred_by_user_id' => $request->user()->id,
+                        'order_status_at_transfer' => $effectiveStatus ?: $prevStatus,
+                        'had_purchase_proof' => !empty($order->proof_of_purchase),
+                        'reason' => "Pemindahan kurir massal oleh Admin {$request->user()->name}",
+                    ]);
                 }
 
                 // Financial balance and stock handling if status changed

@@ -95,6 +95,11 @@ class User extends Authenticatable
         return $this->hasMany(\App\Domains\Canteen\Order::class);
     }
 
+    public function courierOrders(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(\App\Domains\Canteen\Order::class, 'courier_id');
+    }
+
     public function assignedCanteens(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
     {
         return $this->belongsToMany(\App\Domains\Canteen\Canteen::class, 'canteen_couriers', 'courier_id', 'canteen_id')->withTimestamps();

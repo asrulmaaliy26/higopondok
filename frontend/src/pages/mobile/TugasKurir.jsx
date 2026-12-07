@@ -6,7 +6,7 @@ import {
   FileText, Image as ImageIcon, Search, Store, User, MapPin, 
   ChevronDown, ChevronRight, Layers, Clock, Truck, RefreshCw, 
   Phone, CheckSquare, AlertCircle, ShoppingBag, Filter, Calendar,
-  Download, ExternalLink, Printer, Flame, Wifi, WifiOff, AlertTriangle
+  Download, ExternalLink, Printer, Flame, Wifi, WifiOff, AlertTriangle, ArrowRightLeft
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { getStorageUrl } from '../../lib/axios';
@@ -14,6 +14,7 @@ import { useAuthStore } from '../../store/authStore';
 import { getFileType, isImageFile, isHeifFile, isPdfFile, formatFileSize, getFileNameFromPath, compressImageFiles, openFullResolutionMedia } from '../../lib/fileUtils';
 import { enqueueOfflineProof, getOfflineProofQueue, removeOfflineProof } from '../../lib/offlineProofQueue';
 import ThermalReceiptModal, { cleanItemNotes } from '../../components/receipt/ThermalReceiptModal';
+import TransferCourierModal from '../../components/courier/TransferCourierModal';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import { renderOrderDateTime, isOrderPindahan, getOrderOrigDate } from '../../lib/orderUtils';
 import santriData from '../../data/santri.json';
@@ -386,6 +387,18 @@ export default function TugasKurir() {
   const [selectedProofs, setSelectedProofs] = useState([]);
   const [confirmCompleteOrder, setConfirmCompleteOrder] = useState(null);
   const [confirmCancelOrder, setConfirmCancelOrder] = useState(null);
+  const [transferOrder, setTransferOrder] = useState(null);
+
+  const isCustomOrderItem = (o) =>
+    Boolean(o?.is_custom) || (Boolean(o?.custom_notes) && (!o?.items || o.items.length === 0));
+
+  const canTransferCustomOrder = (o) => {
+    if (!o || !isCustomOrderItem(o) || o.status === 'completed') return false;
+    const isAdminUser = currentUser?.role === 'admin' || currentUser?.role === 'super_admin';
+    const isHolder = o.courier_id != null && Number(o.courier_id) === Number(currentUser?.id);
+    const isFreeQueue = o.courier_id == null;
+    return isAdminUser || isHolder || isFreeQueue;
+  };
   const [receiptModalConfig, setReceiptModalConfig] = useState({
     isOpen: false,
     mode: 'single', // 'single' | 'batch' | 'bundle'
@@ -605,6 +618,7 @@ export default function TugasKurir() {
     setIsSyncingOffline(true);
     let successCount = 0;
     let failCount = 0;
+    let reassignedCount = 0;
     for (const item of items) {
       try {
         const fd = new FormData();
@@ -619,8 +633,13 @@ export default function TugasKurir() {
         });
         await removeOfflineProof(item.id);
         successCount++;
-      } catch {
-        failCount++;
+      } catch (err) {
+        if (err?.response?.status === 403) {
+          await removeOfflineProof(item.id);
+          reassignedCount++;
+        } else {
+          failCount++;
+        }
       }
     }
     await refreshOfflineQueue();
@@ -628,6 +647,9 @@ export default function TugasKurir() {
     queryClient.invalidateQueries({ queryKey: ['courier_orders'] });
     if (successCount > 0) {
       toast.success(`Berhasil sinkron ${successCount} bukti foto pengantaran!`);
+    }
+    if (reassignedCount > 0) {
+      toast(`${reassignedCount} foto offline dilewati karena pesanan sudah dialihkan ke kurir lain.`, { icon: '⚠️' });
     }
     if (failCount > 0) {
       toast.error(`${failCount} bukti gagal diunggah, coba lagi saat sinyal stabil.`);
@@ -2235,6 +2257,30 @@ export default function TugasKurir() {
                             </div>
                           </div>
 
+                          {/* Tombol Oper Kurir khusus Pesanan Khusus (semua status selain completed) */}
+                          {group.orders.some(o => canTransferCustomOrder(o)) && (
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {group.orders.filter(o => canTransferCustomOrder(o)).map((customOrd) => (
+                                <button
+                                  key={`transfer-bundle-${customOrd.id}`}
+                                  type="button"
+                                  onClick={() => setTransferOrder(customOrd)}
+                                  className="flex-1 min-w-[140px] py-1.5 px-2.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold rounded-none text-[11px] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
+                                  <span>
+                                    {customOrd.courier_id ? `Oper Kurir #${customOrd.id}` : `Ambil / Pilih Kurir #${customOrd.id}`}
+                                  </span>
+                                  {Number(customOrd.courier_transfers_count) > 0 && (
+                                    <span className="px-1 bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200 font-mono text-[9.5px]">
+                                      {customOrd.courier_transfers_count}x
+                                    </span>
+                                  )}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
                           {/* Courier Operational Action Buttons */}
                           {!isAllCompleted && !isAllCancelled && (
                             <div className="space-y-1 pt-0.5">
@@ -2740,6 +2786,27 @@ export default function TugasKurir() {
                             )}
                           </div>
                         </div>
+
+                        {/* Tombol Oper Kurir untuk Pesanan Khusus pada semua status selain completed */}
+                        {canTransferCustomOrder(order) && (
+                          <div className="pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setTransferOrder(order)}
+                              className="w-full py-1.5 px-3 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold rounded-none text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {order.courier_id ? 'Oper / Pindah Kurir' : 'Ambil / Tugaskan Kurir'}
+                              </span>
+                              {Number(order.courier_transfers_count) > 0 && (
+                                <span className="px-1 bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200 font-mono text-[10px]">
+                                  Oper {order.courier_transfers_count}x
+                                </span>
+                              )}
+                            </button>
+                          </div>
+                        )}
 
                         {/* Courier Operational Action Buttons */}
                         {!isCompleted && !isCancelled && (
@@ -3312,6 +3379,16 @@ export default function TugasKurir() {
                                                 <Camera className="w-2.5 h-2.5" /> + Bukti #{o.id}
                                               </button>
                                             )}
+                                            {canTransferCustomOrder(o) && (
+                                              <button
+                                                type="button"
+                                                onClick={() => setTransferOrder(o)}
+                                                className="px-1.5 py-0.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 rounded-none text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                                title="Oper / Pindah Kurir Pesanan Khusus"
+                                              >
+                                                <ArrowRightLeft className="w-2.5 h-2.5" /> Oper #{o.id}
+                                              </button>
+                                            )}
                                           </React.Fragment>
                                         ))}
                                       </div>
@@ -3445,6 +3522,16 @@ export default function TugasKurir() {
                                                 <Camera className="w-2.5 h-2.5" /> + Bukti #{o.id}
                                               </button>
                                             )}
+                                            {canTransferCustomOrder(o) && (
+                                              <button
+                                                type="button"
+                                                onClick={() => setTransferOrder(o)}
+                                                className="px-1.5 py-0.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 rounded-none text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                                title="Oper / Pindah Kurir Pesanan Khusus"
+                                              >
+                                                <ArrowRightLeft className="w-2.5 h-2.5" /> Oper #{o.id}
+                                              </button>
+                                            )}
                                           </React.Fragment>
                                         ))}
                                       </div>
@@ -3576,6 +3663,16 @@ export default function TugasKurir() {
                                                 className="px-1.5 py-0.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-none text-[10px] font-bold flex items-center gap-1 shadow-xs"
                                               >
                                                 <Camera className="w-2.5 h-2.5" /> + Bukti #{o.id}
+                                              </button>
+                                            )}
+                                            {canTransferCustomOrder(o) && (
+                                              <button
+                                                type="button"
+                                                onClick={() => setTransferOrder(o)}
+                                                className="px-1.5 py-0.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 rounded-none text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                                title="Oper / Pindah Kurir Pesanan Khusus"
+                                              >
+                                                <ArrowRightLeft className="w-2.5 h-2.5" /> Oper #{o.id}
                                               </button>
                                             )}
                                           </React.Fragment>
@@ -4061,6 +4158,13 @@ export default function TugasKurir() {
         </div>,
         document.body
       )}
+      {/* MODAL OPER / PINDAH KURIR PESANAN KHUSUS */}
+      <TransferCourierModal
+        isOpen={Boolean(transferOrder)}
+        order={transferOrder}
+        currentUser={currentUser}
+        onClose={() => setTransferOrder(null)}
+      />
       {/* MODAL CETAK STRUK THERMAL IWARE */}
       <ThermalReceiptModal
         isOpen={receiptModalConfig.isOpen}

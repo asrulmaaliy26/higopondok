@@ -41,11 +41,13 @@ import {
   Sparkles,
   Users,
   Edit2,
-  Tag
+  Tag,
+  ArrowRightLeft
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { PRICING_CONFIG } from '../../config/pricing';
 import api, { getStorageUrl } from '../../lib/axios';
+import { useAuthStore } from '../../store/authStore';
 import {
   getFileType,
   getFileNameFromPath,
@@ -58,6 +60,7 @@ import {
 } from '../../lib/fileUtils';
 import ThermalReceiptModal, { cleanItemNotes } from '../../components/receipt/ThermalReceiptModal';
 import GoogleDriveManagerModal from '../../components/modals/GoogleDriveManagerModal';
+import TransferCourierModal from '../../components/courier/TransferCourierModal';
 import santriData from '../../data/santri.json';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import { renderOrderDateTime } from '../../lib/orderUtils';
@@ -242,6 +245,8 @@ export default function AdminPesanan() {
   const [selectedNewCourierId, setSelectedNewCourierId] = useState('');
   const [selectedOrderDateMode, setSelectedOrderDateMode] = useState('keep'); // 'keep' | 'today' | 'tomorrow' | 'custom'
   const [selectedOrderCustomDate, setSelectedOrderCustomDate] = useState('');
+  const [transferCustomOrder, setTransferCustomOrder] = useState(null);
+  const currentUser = useAuthStore((state) => state.user);
 
   // Batch 1 Kesatuan Wadah Modal States
   const [groupToChangeStatus, setGroupToChangeStatus] = useState(null);
@@ -1006,8 +1011,8 @@ export default function AdminPesanan() {
 
   // Mutation Update Order Status & Payment Status & Schedule Date
   const updateStatusMutation = useMutation({
-    mutationFn: async ({ id, status, payment_status, courier_id, target_date }) => {
-      const res = await api.put(`/admin/orders/${id}/status`, { status, payment_status, courier_id, target_date });
+    mutationFn: async ({ id, status, payment_status, courier_id, clear_courier, target_date }) => {
+      const res = await api.put(`/admin/orders/${id}/status`, { status, payment_status, courier_id, clear_courier, target_date });
       return res.data;
     },
     onMutate: async (variables) => {
@@ -1016,11 +1021,14 @@ export default function AdminPesanan() {
         const nextStatus = variables.status
           ? variables.status
           : (variables.payment_status === 'paid' && order.status === 'pending' ? 'processing' : order.status);
+        const nextCourierPatch = variables.clear_courier
+          ? { courier_id: null, courier: null }
+          : (variables.courier_id ? { courier_id: variables.courier_id } : {});
         return {
           ...order,
           status: nextStatus,
           ...(variables.payment_status ? { payment_status: variables.payment_status } : {}),
-          ...(variables.courier_id ? { courier_id: variables.courier_id } : {})
+          ...nextCourierPatch
         };
       });
     },
@@ -2097,7 +2105,22 @@ export default function AdminPesanan() {
                                   <span className="text-[10px] font-mono text-gray-500 dark:text-gray-400">
                                     #{order.id}
                                   </span>
-                                  {order.courier?.name ? (
+                                  {order.is_custom && order.status !== 'completed' ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setTransferCustomOrder(order)}
+                                      title="Klik untuk oper / pindah kurir pesanan khusus"
+                                      className="text-green-800 dark:text-green-300 font-bold flex items-center gap-1 text-[9.5px] bg-green-50 hover:bg-green-100 dark:bg-green-950/50 dark:hover:bg-green-900/60 px-1.5 py-0.5 border border-green-300 dark:border-green-700 rounded-none cursor-pointer transition-colors"
+                                    >
+                                      <ArrowRightLeft className="w-2.5 h-2.5 text-green-600 dark:text-green-400" />
+                                      <span>{order.courier?.name || 'Pilih Kurir'}</span>
+                                      {Number(order.courier_transfers_count) > 0 && (
+                                        <span className="px-1 bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-mono text-[9px]">
+                                          {order.courier_transfers_count}x
+                                        </span>
+                                      )}
+                                    </button>
+                                  ) : order.courier?.name ? (
                                     <span className="text-green-700 dark:text-green-400 font-bold flex items-center gap-0.5 text-[9.5px] bg-green-50 dark:bg-green-950/50 px-1 py-0.2 border border-green-200 dark:border-green-800">
                                       <Truck className="w-2.5 h-2.5 text-green-600" /> {order.courier.name}
                                     </span>
@@ -2302,6 +2325,20 @@ export default function AdminPesanan() {
                                           >
                                             <Tag className="w-3.5 h-3.5 text-purple-600" />
                                             <span>{parseFloat(order.total_price || 0) === 0 ? 'Set Harga Pesanan' : 'Ubah Harga Pesanan'}</span>
+                                          </button>
+                                        )}
+
+                                        {order.is_custom && order.status !== 'completed' && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenOrderActionDropdown(null);
+                                              setTransferCustomOrder(order);
+                                            }}
+                                            className="w-full text-left px-3 py-1.5 hover:bg-green-50 dark:hover:bg-green-950/40 text-green-700 dark:text-green-300 flex items-center gap-2 cursor-pointer font-bold border-b border-gray-100 dark:border-gray-800"
+                                          >
+                                            <ArrowRightLeft className="w-3.5 h-3.5 text-green-600" />
+                                            <span>Oper / Pindah Kurir (Khusus)</span>
                                           </button>
                                         )}
 
@@ -3954,8 +3991,45 @@ export default function AdminPesanan() {
               </select>
             </div>
 
-            {/* Courier info / assignment box if status is processing */}
-            {selectedNewStatus === 'processing' && (
+            {/* Courier info / assignment box */}
+            {orderToChangeStatus.is_custom && selectedNewStatus !== 'completed' ? (
+              <div className="pt-0.5">
+                <div className="p-2 bg-green-50 dark:bg-green-950/40 border border-green-300 dark:border-green-800 text-left text-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-bold text-green-800 dark:text-green-300">
+                      <ArrowRightLeft className="w-3.5 h-3.5 text-green-600 dark:text-green-400" />
+                      <span>Kurir Pesanan Khusus (Lintas Status)</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = orderToChangeStatus;
+                        setOrderToChangeStatus(null);
+                        setTransferCustomOrder(target);
+                      }}
+                      className="px-1.5 py-0.5 bg-white dark:bg-gray-900 border border-green-400 dark:border-green-700 text-[10px] font-bold text-green-700 dark:text-green-300 hover:bg-green-100 rounded-none cursor-pointer"
+                    >
+                      Riwayat / Alasan
+                    </button>
+                  </div>
+                  <select
+                    value={selectedNewCourierId}
+                    onChange={(e) => setSelectedNewCourierId(e.target.value)}
+                    className="w-full px-2 py-1.5 rounded-none border border-green-300 dark:border-green-700 bg-white dark:bg-gray-800 text-xs font-semibold text-gray-900 dark:text-white"
+                  >
+                    <option value="">-- Lepas ke Antrean Bebas (Tanpa Kurir) --</option>
+                    {couriersList.map((k) => (
+                      <option key={k.id} value={String(k.id)}>
+                        {k.name} {k.is_working === false ? '(Istirahat)' : '(Online)'}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[10px] text-green-700 dark:text-green-400">
+                    Pesanan khusus dapat dipindahkan ke kurir mana saja pada status selain Selesai.
+                  </p>
+                </div>
+              </div>
+            ) : selectedNewStatus === 'processing' && !orderToChangeStatus.is_custom && (
               <div className="pt-0.5">
                 {orderToChangeStatus.canteen?.couriers && orderToChangeStatus.canteen.couriers.length > 0 ? (
                   <div className="p-2 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-left text-xs space-y-1">
@@ -4114,7 +4188,7 @@ export default function AdminPesanan() {
               <button
                 type="button"
                 onClick={() => {
-                  if (selectedNewStatus === 'processing') {
+                  if (selectedNewStatus === 'processing' && !orderToChangeStatus.is_custom) {
                     const couriers = orderToChangeStatus.canteen?.couriers || [];
                     if (couriers.length === 0) {
                       toast.error(`Toko "${orderToChangeStatus.canteen?.name || 'ini'}" belum ada kurirnya. Silakan tugaskan kurir ke toko ini terlebih dahulu.`);
@@ -4134,11 +4208,13 @@ export default function AdminPesanan() {
                     targetDateVal = selectedOrderCustomDate;
                   }
 
+                  const isCustomNonCompleted = Boolean(orderToChangeStatus.is_custom) && selectedNewStatus !== 'completed';
                   updateStatusMutation.mutate({
                     id: orderToChangeStatus.id,
                     status: selectedNewStatus,
                     payment_status: selectedNewPaymentStatus,
                     courier_id: selectedNewCourierId ? parseInt(selectedNewCourierId) : undefined,
+                    clear_courier: isCustomNonCompleted && selectedNewCourierId === '' ? true : undefined,
                     target_date: targetDateVal
                   });
                 }}
@@ -5596,6 +5672,14 @@ export default function AdminPesanan() {
         </div>,
         document.body
       )}
+
+      {/* MODAL OPER / PINDAH KURIR PESANAN KHUSUS */}
+      <TransferCourierModal
+        isOpen={Boolean(transferCustomOrder)}
+        order={transferCustomOrder}
+        currentUser={currentUser}
+        onClose={() => setTransferCustomOrder(null)}
+      />
 
       {/* MODAL MANAJEMEN PENYIMPANAN GOOGLE DRIVE */}
       <GoogleDriveManagerModal
