@@ -133,6 +133,14 @@ export const getItemModalTotalHpp = (item) => {
   return getItemModalHpp(item) * qty;
 };
 
+// Helper konsistensi hitung keuangan/modal: sinkron dengan Order::forRecap() di Super Admin
+// Pesanan 'cancelled' selalu dikecualikan; 'pending' hanya dihitung jika kurir sedang membuka tab 'pending'
+const isOrderCountableForFinance = (order, currentStatusTab) => {
+  if (!order || order.status === 'cancelled') return false;
+  if (currentStatusTab !== 'pending' && order.status === 'pending') return false;
+  return true;
+};
+
 // Helper Total Modal Belanja (HPP) per pesanan untuk dibelanjakan kurir di kasir toko
 export const getOrderModalBelanja = (order) => {
   if (order.hpp !== undefined && order.hpp !== null && parseFloat(order.hpp) > 0) {
@@ -1050,6 +1058,7 @@ export default function TugasKurir() {
     const map = {};
 
     filteredOrders.forEach(order => {
+      if (!isOrderCountableForFinance(order, statusTab)) return;
       const canteen = order.canteen;
       const canteenId = order.canteen_id || canteen?.id || 'unknown';
       const canteenName = canteen?.name || 'Toko / Kantin';
@@ -1340,7 +1349,7 @@ export default function TugasKurir() {
       if (scoreB !== scoreA) return scoreB - scoreA;
       return b.orders.length - a.orders.length;
     });
-  }, [filteredOrders, selectedCategoryFilter, selectedVariantFilter]);
+  }, [filteredOrders, selectedCategoryFilter, selectedVariantFilter, statusTab]);
 
   // Counts for tabs (aware of recipientFilter)
   const tabCounts = useMemo(() => {
@@ -1420,8 +1429,19 @@ export default function TugasKurir() {
     let pindahanDeliveryFee = 0;
     let todayOrdersCount = 0;
     let pindahanOrdersCount = 0;
+    let excludedCancelledCount = 0;
+    let excludedPendingCount = 0;
 
     filteredOrders.forEach(order => {
+      if (order.status === 'cancelled') {
+        excludedCancelledCount++;
+        return;
+      }
+      if (statusTab !== 'pending' && order.status === 'pending') {
+        excludedPendingCount++;
+        return;
+      }
+
       const deliveryFee = parseFloat(order.delivery_fee || 0);
       const modalBelanja = getOrderModalBelanja(order);
       const isPind = isOrderPindahan(order);
@@ -1455,10 +1475,12 @@ export default function TugasKurir() {
       pindahanGrandTotal: pindahanProducts + pindahanDeliveryFee,
       todayOrdersCount,
       pindahanOrdersCount,
+      excludedCancelledCount,
+      excludedPendingCount,
       hasPindahan,
-      totalOrders: filteredOrders.length
+      totalOrders: todayOrdersCount + pindahanOrdersCount
     };
-  }, [filteredOrders]);
+  }, [filteredOrders, statusTab]);
 
 
   return (
@@ -1792,6 +1814,11 @@ export default function TugasKurir() {
                   Reg: {formatRupiah(filteredSummary.todayProducts)} • Pind: {formatRupiah(filteredSummary.pindahanProducts)}
                 </span>
               )}
+              {(filteredSummary.excludedCancelledCount > 0 || filteredSummary.excludedPendingCount > 0) && (
+                <span className="text-[8px] text-amber-600 dark:text-amber-400 font-mono block leading-none mt-0.5">
+                  Kecuali:{filteredSummary.excludedCancelledCount > 0 ? ` ${filteredSummary.excludedCancelledCount} batal` : ''}{filteredSummary.excludedPendingCount > 0 ? ` ${filteredSummary.excludedPendingCount} pending` : ''}
+                </span>
+              )}
             </div>
             <div className="px-1.5 py-1 sm:px-2 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 rounded-none text-center flex flex-col justify-center shadow-2xs">
               <span className="text-[9px] sm:text-[10px] text-emerald-700 dark:text-emerald-300 font-bold uppercase tracking-wider leading-none mb-0.5">
@@ -1908,8 +1935,9 @@ export default function TugasKurir() {
                     const allDeliveryProofs = Array.from(new Set(group.orders.flatMap(o => Array.isArray(o.proof_of_delivery) ? o.proof_of_delivery : (o.proof_of_delivery ? [o.proof_of_delivery] : []))));
                     const allPaymentProofs = Array.from(new Set(group.orders.flatMap(o => Array.isArray(o.proof_of_payment) ? o.proof_of_payment : (o.proof_of_payment ? [o.proof_of_payment] : []))));
 
-                    const totalGroupModal = group.orders.reduce((sum, o) => sum + getOrderModalBelanja(o), 0);
-                    const totalGroupDeliveryFee = group.orders.reduce((sum, o) => sum + (o.delivery_fee > 0 ? parseFloat(o.delivery_fee) : (o.voucher_id ? 3000 : 0)), 0);
+                    const countableGroupOrders = group.orders.filter(o => isOrderCountableForFinance(o, statusTab));
+                    const totalGroupModal = countableGroupOrders.reduce((sum, o) => sum + getOrderModalBelanja(o), 0);
+                    const totalGroupDeliveryFee = countableGroupOrders.reduce((sum, o) => sum + (o.delivery_fee > 0 ? parseFloat(o.delivery_fee) : (o.voucher_id ? 3000 : 0)), 0);
 
                     const hasUnassigned = group.orders.some(o => !o.courier_id);
 
