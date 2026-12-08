@@ -2105,28 +2105,24 @@ export default function AdminPesanan() {
                                   <span className="text-[10px] font-mono text-gray-500 dark:text-gray-400">
                                     #{order.id}
                                   </span>
-                                  {order.is_custom && order.status !== 'completed' ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => setTransferCustomOrder(order)}
-                                      title="Klik untuk oper / pindah kurir pesanan khusus"
-                                      className="text-green-800 dark:text-green-300 font-bold flex items-center gap-1 text-[9.5px] bg-green-50 hover:bg-green-100 dark:bg-green-950/50 dark:hover:bg-green-900/60 px-1.5 py-0.5 border border-green-300 dark:border-green-700 rounded-none cursor-pointer transition-colors"
-                                    >
-                                      <ArrowRightLeft className="w-2.5 h-2.5 text-green-600 dark:text-green-400" />
-                                      <span>{order.courier?.name || 'Pilih Kurir'}</span>
-                                      {Number(order.courier_transfers_count) > 0 && (
-                                        <span className="px-1 bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-mono text-[9px]">
-                                          {order.courier_transfers_count}x
-                                        </span>
-                                      )}
-                                    </button>
-                                  ) : order.courier?.name ? (
-                                    <span className="text-green-700 dark:text-green-400 font-bold flex items-center gap-0.5 text-[9.5px] bg-green-50 dark:bg-green-950/50 px-1 py-0.2 border border-green-200 dark:border-green-800">
-                                      <Truck className="w-2.5 h-2.5 text-green-600" /> {order.courier.name}
-                                    </span>
-                                  ) : (
-                                    <span className="text-gray-400 text-[9.5px]">🚫 Tanpa Kurir</span>
-                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setTransferCustomOrder(order)}
+                                    title="Klik untuk atur / oper kurir pesanan ini (Admin / Super Admin)"
+                                    className={`font-bold flex items-center gap-1 text-[9.5px] px-1.5 py-0.5 border rounded-none cursor-pointer transition-colors ${
+                                      order.courier?.name
+                                        ? 'text-green-800 dark:text-green-300 bg-green-50 hover:bg-green-100 dark:bg-green-950/50 dark:hover:bg-green-900/60 border-green-300 dark:border-green-700'
+                                        : 'text-amber-800 dark:text-amber-300 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 border-amber-300 dark:border-amber-700'
+                                    }`}
+                                  >
+                                    <ArrowRightLeft className={`w-2.5 h-2.5 ${order.courier?.name ? 'text-green-600 dark:text-green-400' : 'text-amber-600 dark:text-amber-400'}`} />
+                                    <span>{order.courier?.name || 'Pilih Kurir'}</span>
+                                    {Number(order.courier_transfers_count) > 0 && (
+                                      <span className="px-1 bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-mono text-[9px]">
+                                        {order.courier_transfers_count}x
+                                      </span>
+                                    )}
+                                  </button>
                                 </div>
 
                                 {/* Badge Status Toko (Clickable untuk Edit) */}
@@ -3992,7 +3988,7 @@ export default function AdminPesanan() {
             </div>
 
             {/* Courier info / assignment box */}
-            {orderToChangeStatus.is_custom && selectedNewStatus !== 'completed' ? (
+            {orderToChangeStatus.is_custom ? (
               <div className="pt-0.5">
                 <div className="p-2 bg-green-50 dark:bg-green-950/40 border border-green-300 dark:border-green-800 text-left text-xs space-y-1.5">
                   <div className="flex items-center justify-between gap-2">

@@ -1368,14 +1368,15 @@ class OrderController extends Controller
                 ->lockForUpdate()
                 ->findOrFail($id);
 
+            $isAdminActor = $actor && ($actor->hasRole('super_admin') || $actor->hasRole('admin'));
             $isCustom = (bool) $order->is_custom || (!empty($order->custom_notes) && $order->items->isEmpty());
-            if (!$isCustom) {
+            if (!$isCustom && !$isAdminActor) {
                 return response()->json([
                     'message' => 'Fitur pindah kurir lintas status hanya berlaku untuk Pesanan Khusus.'
                 ], 422);
             }
 
-            if ($order->status === 'completed') {
+            if ($order->status === 'completed' && !$isAdminActor) {
                 return response()->json([
                     'message' => 'Pesanan khusus sudah berstatus Selesai (completed). Kurir tidak dapat dipindahkan lagi.'
                 ], 400);
@@ -1419,8 +1420,8 @@ class OrderController extends Controller
 
             $transfer->load(['fromCourier:id,name,phone', 'toCourier:id,name,phone', 'transferredBy:id,name']);
 
-            // Notifikasi WhatsApp opsional ke kurir penerima (jika pindah ke kurir lain, bukan diri sendiri)
-            if ($targetCourier && (int) $targetCourier->id !== (int) $actor->id) {
+            // Notifikasi WhatsApp opsional ke kurir penerima (jika pindah ke kurir lain, bukan diri sendiri, dan pesanan belum selesai)
+            if ($targetCourier && (int) $targetCourier->id !== (int) $actor->id && $order->status !== 'completed') {
                 WhatsAppNotificationService::notifyCourierOrderTransferred(
                     $order,
                     $targetCourier,

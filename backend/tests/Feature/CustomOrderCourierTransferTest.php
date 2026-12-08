@@ -159,7 +159,8 @@ class CustomOrderCourierTransferTest extends TestCase
             ->putJson("/api/courier/orders/{$completedOrder->id}/transfer-courier", [
                 'courier_id' => $this->kurirB->id,
             ]);
-        $resAdmin->assertStatus(400);
+        $resAdmin->assertStatus(200);
+        $this->assertEquals($this->kurirB->id, $completedOrder->fresh()->courier_id);
     }
 
     public function test_regular_order_is_rejected_from_custom_transfer_endpoint(): void

@@ -197,7 +197,7 @@ export default function TransferCourierModal({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (order.status === 'completed') {
+    if (order.status === 'completed' && !isAdmin) {
       toast.error('Pesanan sudah selesai, kurir tidak dapat dipindahkan.');
       return;
     }
