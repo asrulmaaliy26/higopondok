@@ -186,6 +186,40 @@ export default function AdminKeuangan() {
     return courierRecap.find((c) => c.courier_id === 794 || c.courier_name?.toLowerCase().includes('feri'));
   }, [courierRecap]);
 
+  // Daftar seluruh kurir secara dinamis (mendukung 3+ kurir: Faris, Feri, Asrul, dll.)
+  const dynamicCouriers = useMemo(() => {
+    const raw =
+      (payrollSummary.couriers_breakdown && payrollSummary.couriers_breakdown.length > 0
+        ? payrollSummary.couriers_breakdown
+        : courierRecap) || [];
+    if (raw.length > 0) {
+      return [...raw].sort((a, b) => {
+        if (Number(a.courier_id) === 12) return -1;
+        if (Number(b.courier_id) === 12) return 1;
+        if (Number(a.courier_id) === 794) return -1;
+        if (Number(b.courier_id) === 794) return 1;
+        return Number(a.courier_id || 999999) - Number(b.courier_id || 999999);
+      });
+    }
+    return [
+      { courier_id: 12, courier_name: 'Kurir pak faris', order_count: 0, delivery_fee: 0 },
+      { courier_id: 794, courier_name: 'kurir pak feri', order_count: 0, delivery_fee: 0 },
+    ];
+  }, [payrollSummary.couriers_breakdown, courierRecap]);
+
+  const getCourierFromList = (list, courierId) => {
+    if (!Array.isArray(list)) return null;
+    return list.find((c) => Number(c.courier_id || 0) === Number(courierId || 0)) || null;
+  };
+
+  const formatShortCourierLabel = (name = '') => {
+    const cleaned = String(name)
+      .replace(/^kurir\s+/i, '')
+      .replace(/^pak\s+/i, '')
+      .trim();
+    return cleaned || name || 'Tanpa Kurir';
+  };
+
   // Wallet Topup Management States & Queries
   const [walletStatusFilter, setWalletStatusFilter] = useState('pending');
   const [previewWalletProof, setPreviewWalletProof] = useState(null);
@@ -246,8 +280,7 @@ export default function AdminKeuangan() {
       'Anma (15%)',
       'Qori (5%)',
       'Satpam (10%)',
-      'Kurir 1 Faris',
-      'Kurir 2 Feri',
+      ...dynamicCouriers.map((c) => `Kurir ${formatShortCourierLabel(c.courier_name)}`),
       'Total Ongkir Kurir',
       'Pendapatan Admin',
       'Pengeluaran Higo',
@@ -263,8 +296,10 @@ export default function AdminKeuangan() {
       Math.round(r.sharing?.anma?.amount || 0),
       Math.round(r.sharing?.qori?.amount || 0),
       Math.round(r.sharing?.satpam?.amount || 0),
-      Math.round(r.courier?.courier_1?.delivery_fee || 0),
-      Math.round(r.courier?.courier_2?.delivery_fee || 0),
+      ...dynamicCouriers.map((dc) => {
+        const found = getCourierFromList(r.courier?.couriers_list, dc.courier_id);
+        return Math.round(found?.delivery_fee || 0);
+      }),
       Math.round(r.courier?.total_delivery_fee || 0),
       Math.round(r.admin?.net_admin_income || 0),
       Math.round(r.admin?.expenses_amount || 0),
@@ -280,8 +315,10 @@ export default function AdminKeuangan() {
       Math.round(payrollSummary.total_anma || 0),
       Math.round(payrollSummary.total_qori || 0),
       Math.round(payrollSummary.total_satpam || 0),
-      Math.round(payrollSummary.total_courier_1 || 0),
-      Math.round(payrollSummary.total_courier_2 || 0),
+      ...dynamicCouriers.map((dc) => {
+        const found = getCourierFromList(payrollSummary.couriers_breakdown, dc.courier_id);
+        return Math.round(found?.delivery_fee || 0);
+      }),
       Math.round(payrollSummary.total_couriers || 0),
       Math.round(payrollSummary.total_admin_net || 0),
       Math.round(payrollSummary.total_expenses || 0),
@@ -329,8 +366,10 @@ export default function AdminKeuangan() {
         <td style="text-align:right;">${formatRp(r.sharing?.anma?.amount || 0)}</td>
         <td style="text-align:right;">${formatRp(r.sharing?.qori?.amount || 0)}</td>
         <td style="text-align:right;">${formatRp(r.sharing?.satpam?.amount || 0)}</td>
-        <td style="text-align:right;">${formatRp(r.courier?.courier_1?.delivery_fee || 0)}</td>
-        <td style="text-align:right;">${formatRp(r.courier?.courier_2?.delivery_fee || 0)}</td>
+        ${dynamicCouriers.map((dc) => {
+          const found = getCourierFromList(r.courier?.couriers_list, dc.courier_id);
+          return `<td style="text-align:right;">${formatRp(found?.delivery_fee || 0)}</td>`;
+        }).join('')}
         <td style="text-align:right;font-weight:bold;">${formatRp(r.courier?.total_delivery_fee || 0)}</td>
         <td style="text-align:right;">${formatRp(r.admin?.net_admin_income || 0)}</td>
         <td style="text-align:right;color:#dc2626;">-${formatRp(r.admin?.expenses_amount || 0)}</td>
@@ -372,8 +411,10 @@ export default function AdminKeuangan() {
           </div>
           <div class="card">
             <h4>Ongkir Pengantaran Kurir</h4>
-            <div class="card-row"><span>Kurir 1 (Faris)</span><strong>${formatRp(payrollSummary.total_courier_1)}</strong></div>
-            <div class="card-row"><span>Kurir 2 (Feri)</span><strong>${formatRp(payrollSummary.total_courier_2)}</strong></div>
+            ${dynamicCouriers.map((dc) => {
+              const found = getCourierFromList(payrollSummary.couriers_breakdown, dc.courier_id);
+              return `<div class="card-row"><span>${dc.courier_name} (${found?.order_count || 0}x)</span><strong>${formatRp(found?.delivery_fee || 0)}</strong></div>`;
+            }).join('')}
             <div class="card-row" style="border-top:1px solid #ddd;padding-top:3px;margin-top:4px;"><span>Total Ongkir</span><strong>${formatRp(payrollSummary.total_couriers)}</strong></div>
           </div>
           <div class="card">
@@ -394,8 +435,7 @@ export default function AdminKeuangan() {
               <th>Anma (15%)</th>
               <th>Qori (5%)</th>
               <th>Satpam (10%)</th>
-              <th>Faris</th>
-              <th>Feri</th>
+              ${dynamicCouriers.map((dc) => `<th>${formatShortCourierLabel(dc.courier_name)}</th>`).join('')}
               <th>Total Ongkir</th>
               <th>Admin</th>
               <th>Keluar</th>
@@ -412,8 +452,10 @@ export default function AdminKeuangan() {
               <td style="text-align:right;">${formatRp(payrollSummary.total_anma)}</td>
               <td style="text-align:right;">${formatRp(payrollSummary.total_qori)}</td>
               <td style="text-align:right;">${formatRp(payrollSummary.total_satpam)}</td>
-              <td style="text-align:right;">${formatRp(payrollSummary.total_courier_1)}</td>
-              <td style="text-align:right;">${formatRp(payrollSummary.total_courier_2)}</td>
+              ${dynamicCouriers.map((dc) => {
+                const found = getCourierFromList(payrollSummary.couriers_breakdown, dc.courier_id);
+                return `<td style="text-align:right;">${formatRp(found?.delivery_fee || 0)}</td>`;
+              }).join('')}
               <td style="text-align:right;">${formatRp(payrollSummary.total_couriers)}</td>
               <td style="text-align:right;">${formatRp(payrollSummary.total_admin_net)}</td>
               <td style="text-align:right;color:#dc2626;">-${formatRp(payrollSummary.total_expenses)}</td>
@@ -1143,7 +1185,7 @@ export default function AdminKeuangan() {
                             Modal Toko (HPP)
                           </th>
                           <th rowSpan="2" className="py-2 px-2.5 text-right align-middle">Laba Toko</th>
-                          <th colSpan="3" className="py-1 px-2 text-center bg-sky-50 dark:bg-sky-950/40 text-sky-900 dark:text-sky-300 border-x border-sky-200 dark:border-sky-800 font-black">
+                          <th colSpan={dynamicCouriers.length + 1} className="py-1 px-2 text-center bg-sky-50 dark:bg-sky-950/40 text-sky-900 dark:text-sky-300 border-x border-sky-200 dark:border-sky-800 font-black">
                             ONGKIR PENGANTARAN KURIR
                           </th>
                           <th rowSpan="2" className="py-2 px-2.5 text-right align-middle">Biaya Admin</th>
@@ -1151,13 +1193,12 @@ export default function AdminKeuangan() {
                           <th rowSpan="2" className="py-2 px-2 text-center w-28 align-middle">Rincian</th>
                         </tr>
                         <tr className="bg-sky-50/70 dark:bg-sky-950/30 text-[9.5px] font-bold uppercase text-sky-900 dark:text-sky-300 border-b border-gray-200 dark:border-gray-700">
-                          <th className="py-1 px-2 text-right border-l border-sky-200/50 dark:border-sky-900/40">
-                            🛵 Kurir 1 (Faris)
-                          </th>
-                          <th className="py-1 px-2 text-right border-x border-sky-200/50 dark:border-sky-900/40">
-                            🛵 Kurir 2 (Feri)
-                          </th>
-                          <th className="py-1 px-2 text-right border-r border-sky-200/50 dark:border-sky-900/40 font-black">
+                          {dynamicCouriers.map((dc) => (
+                            <th key={`hdr-daily-${dc.courier_id}`} className="py-1 px-2 text-right border-l border-sky-200/50 dark:border-sky-900/40 whitespace-nowrap">
+                              🛵 {formatShortCourierLabel(dc.courier_name)}
+                            </th>
+                          ))}
+                          <th className="py-1 px-2 text-right border-x border-sky-200/50 dark:border-sky-900/40 font-black">
                             Total Ongkir
                           </th>
                         </tr>
@@ -1165,7 +1206,7 @@ export default function AdminKeuangan() {
                       <tbody className="divide-y divide-gray-200 dark:divide-gray-800 font-mono text-[11px]">
                         {dailyRecap.length === 0 ? (
                           <tr>
-                            <td colSpan="12" className="py-8 text-center font-sans text-gray-500">
+                            <td colSpan={10 + dynamicCouriers.length} className="py-8 text-center font-sans text-gray-500">
                               Tidak ada riwayat transaksi pada periode tanggal ini.
                             </td>
                           </tr>
@@ -1197,21 +1238,18 @@ export default function AdminKeuangan() {
                                     {formatRp(d.total_profit)}
                                   </td>
 
-                                  {/* Kurir 1 (Pak Faris) */}
-                                  <td className="py-2 px-2 text-right font-bold text-sky-800 dark:text-sky-300 bg-sky-50/20 dark:bg-sky-950/10 border-l border-sky-200/40 dark:border-sky-900/30">
-                                    <div>{formatRp(d.courier_1?.delivery_fee || 0)}</div>
-                                    <span className="text-[9.5px] font-normal text-gray-400">
-                                      {d.courier_1?.order_count || 0}x
-                                    </span>
-                                  </td>
-
-                                  {/* Kurir 2 (Pak Feri) */}
-                                  <td className="py-2 px-2 text-right font-bold text-sky-800 dark:text-sky-300 bg-sky-50/20 dark:bg-sky-950/10 border-x border-sky-200/40 dark:border-sky-900/30">
-                                    <div>{formatRp(d.courier_2?.delivery_fee || 0)}</div>
-                                    <span className="text-[9.5px] font-normal text-gray-400">
-                                      {d.courier_2?.order_count || 0}x
-                                    </span>
-                                  </td>
+                                  {/* Ongkir per Kurir (Dinamis) */}
+                                  {dynamicCouriers.map((dc) => {
+                                    const cData = getCourierFromList(d.couriers, dc.courier_id);
+                                    return (
+                                      <td key={`cell-daily-${d.date}-${dc.courier_id}`} className="py-2 px-2 text-right font-bold text-sky-800 dark:text-sky-300 bg-sky-50/20 dark:bg-sky-950/10 border-l border-sky-200/40 dark:border-sky-900/30">
+                                        <div>{formatRp(cData?.delivery_fee || 0)}</div>
+                                        <span className="text-[9.5px] font-normal text-gray-400">
+                                          {cData?.order_count || 0}x
+                                        </span>
+                                      </td>
+                                    );
+                                  })}
 
                                   {/* Total Ongkir Kurir */}
                                   <td className="py-2 px-2.5 text-right font-black text-sky-900 dark:text-sky-200 bg-sky-50/30 dark:bg-sky-950/20 border-r border-sky-200/40 dark:border-sky-900/30">
@@ -1245,54 +1283,34 @@ export default function AdminKeuangan() {
                                 {/* Expanded sub-row: Detail Toko & Kurir pada tanggal ini */}
                                 {isExpanded && (
                                   <tr className="bg-gray-50/60 dark:bg-gray-900/70 border-b border-gray-200 dark:border-gray-800">
-                                    <td colSpan="12" className="p-2 sm:p-3">
+                                    <td colSpan={10 + dynamicCouriers.length} className="p-2 sm:p-3">
                                       <div className="border border-green-200 dark:border-green-900/60 bg-white dark:bg-gray-900 rounded-none p-2 sm:p-2.5 shadow-2xs space-y-2.5">
                                         
-                                        {/* Kartu Ringkasan Pembagian Ongkir Kurir 1 & 2 */}
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-sans">
-                                          <div className="bg-sky-50/60 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/80 p-2 rounded-none flex items-center justify-between">
-                                            <div className="flex items-center gap-2">
-                                              <div className="w-7 h-7 bg-sky-600 text-white rounded-none flex items-center justify-center">
-                                                <Bike className="w-4 h-4" />
-                                              </div>
-                                              <div>
-                                                <div className="text-[9.5px] font-black uppercase text-sky-800 dark:text-sky-300 tracking-wider">
-                                                  Kurir 1 (Pak Faris)
+                                        {/* Kartu Ringkasan Pembagian Ongkir Seluruh Kurir (Dinamis) */}
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 font-sans">
+                                          {(d.couriers && d.couriers.length > 0 ? d.couriers : dynamicCouriers).map((cItem, cIdx) => (
+                                            <div key={`exp-daily-c-${d.date}-${cItem.courier_id}-${cIdx}`} className="bg-sky-50/60 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/80 p-2 rounded-none flex items-center justify-between">
+                                              <div className="flex items-center gap-2">
+                                                <div className={`w-7 h-7 ${cIdx % 2 === 0 ? 'bg-sky-600' : 'bg-sky-700'} text-white rounded-none flex items-center justify-center`}>
+                                                  <Bike className="w-4 h-4" />
                                                 </div>
-                                                <div className="text-[10px] text-gray-500 font-mono">
-                                                  {d.courier_1?.order_count || 0} pesanan diantar
-                                                </div>
-                                              </div>
-                                            </div>
-                                            <div className="text-right">
-                                              <div className="text-xs font-black font-mono text-sky-900 dark:text-sky-200">
-                                                {formatRp(d.courier_1?.delivery_fee || 0)}
-                                              </div>
-                                              <span className="text-[9px] text-gray-400">Ongkir Bersih</span>
-                                            </div>
-                                          </div>
-
-                                          <div className="bg-sky-50/60 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/80 p-2 rounded-none flex items-center justify-between">
-                                            <div className="flex items-center gap-2">
-                                              <div className="w-7 h-7 bg-sky-700 text-white rounded-none flex items-center justify-center">
-                                                <Bike className="w-4 h-4" />
-                                              </div>
-                                              <div>
-                                                <div className="text-[9.5px] font-black uppercase text-sky-800 dark:text-sky-300 tracking-wider">
-                                                  Kurir 2 (Pak Feri)
-                                                </div>
-                                                <div className="text-[10px] text-gray-500 font-mono">
-                                                  {d.courier_2?.order_count || 0} pesanan diantar
+                                                <div>
+                                                  <div className="text-[9.5px] font-black uppercase text-sky-800 dark:text-sky-300 tracking-wider">
+                                                    {cItem.courier_name || `Kurir #${cItem.courier_id}`}
+                                                  </div>
+                                                  <div className="text-[10px] text-gray-500 font-mono">
+                                                    {cItem.order_count || 0} pesanan diantar
+                                                  </div>
                                                 </div>
                                               </div>
-                                            </div>
-                                            <div className="text-right">
-                                              <div className="text-xs font-black font-mono text-sky-900 dark:text-sky-200">
-                                                {formatRp(d.courier_2?.delivery_fee || 0)}
+                                              <div className="text-right">
+                                                <div className="text-xs font-black font-mono text-sky-900 dark:text-sky-200">
+                                                  {formatRp(cItem.delivery_fee || 0)}
+                                                </div>
+                                                <span className="text-[9px] text-gray-400">Ongkir Bersih</span>
                                               </div>
-                                              <span className="text-[9px] text-gray-400">Ongkir Bersih</span>
                                             </div>
-                                          </div>
+                                          ))}
                                         </div>
 
                                         {/* Tabel Rincian Toko */}
@@ -1658,7 +1676,7 @@ export default function AdminKeuangan() {
                           <th colSpan="4" className="py-1 px-2 text-center bg-emerald-100/60 dark:bg-emerald-950/50 text-emerald-950 dark:text-emerald-200 border-r border-emerald-300 dark:border-emerald-800 font-black">
                             PEMBAGIAN LABA TOKO
                           </th>
-                          <th colSpan="3" className="py-1 px-2 text-center bg-sky-50 dark:bg-sky-950/40 text-sky-900 dark:text-sky-300 border-r border-sky-200 dark:border-sky-800 font-black">
+                          <th colSpan={dynamicCouriers.length + 1} className="py-1 px-2 text-center bg-sky-50 dark:bg-sky-950/40 text-sky-900 dark:text-sky-300 border-r border-sky-200 dark:border-sky-800 font-black">
                             ONGKIR KURIR
                           </th>
                           <th colSpan="3" className="py-1 px-2 text-center bg-amber-50 dark:bg-amber-950/40 text-amber-950 dark:text-amber-200 border-r border-amber-200 dark:border-amber-800 font-black">
@@ -1681,13 +1699,12 @@ export default function AdminKeuangan() {
                             Satpam (10%)
                           </th>
 
-                          {/* Ongkir Kurir */}
-                          <th className="py-1 px-2 text-right bg-sky-50/70 dark:bg-sky-950/30 text-sky-900 dark:text-sky-300 border-l border-sky-200/40">
-                            🛵 Faris
-                          </th>
-                          <th className="py-1 px-2 text-right bg-sky-50/70 dark:bg-sky-950/30 text-sky-900 dark:text-sky-300 border-l border-sky-200/40">
-                            🛵 Feri
-                          </th>
+                          {/* Ongkir Kurir (Dinamis) */}
+                          {dynamicCouriers.map((dc) => (
+                            <th key={`hdr-pay-${dc.courier_id}`} className="py-1 px-2 text-right bg-sky-50/70 dark:bg-sky-950/30 text-sky-900 dark:text-sky-300 border-l border-sky-200/40 whitespace-nowrap">
+                              🛵 {formatShortCourierLabel(dc.courier_name)}
+                            </th>
+                          ))}
                           <th className="py-1 px-2 text-right bg-sky-50/70 dark:bg-sky-950/30 text-sky-900 dark:text-sky-300 border-r border-sky-200/40 font-black">
                             Total Ongkir
                           </th>
@@ -1707,7 +1724,7 @@ export default function AdminKeuangan() {
                       <tbody className="divide-y divide-gray-200 dark:divide-gray-800 font-mono text-[11px]">
                         {payrollDaily.length === 0 ? (
                           <tr>
-                            <td colSpan="15" className="py-8 text-center font-sans text-gray-500">
+                            <td colSpan={13 + dynamicCouriers.length} className="py-8 text-center font-sans text-gray-500">
                               Tidak ada riwayat transaksi atau pengeluaran pada periode tanggal ini.
                             </td>
                           </tr>
@@ -1758,21 +1775,18 @@ export default function AdminKeuangan() {
                                     {formatRp(row.sharing?.satpam?.amount || 0)}
                                   </td>
 
-                                  {/* Kurir 1 (Faris) */}
-                                  <td className="py-2 px-2 text-right font-bold text-sky-800 dark:text-sky-300 bg-sky-50/20 dark:bg-sky-950/10 border-l border-sky-200/40 dark:border-sky-900/30">
-                                    <div>{formatRp(row.courier?.courier_1?.delivery_fee || 0)}</div>
-                                    <span className="text-[9.5px] font-normal text-gray-400">
-                                      {row.courier?.courier_1?.order_count || 0}x
-                                    </span>
-                                  </td>
-
-                                  {/* Kurir 2 (Feri) */}
-                                  <td className="py-2 px-2 text-right font-bold text-sky-800 dark:text-sky-300 bg-sky-50/20 dark:bg-sky-950/10 border-l border-sky-200/40 dark:border-sky-900/30">
-                                    <div>{formatRp(row.courier?.courier_2?.delivery_fee || 0)}</div>
-                                    <span className="text-[9.5px] font-normal text-gray-400">
-                                      {row.courier?.courier_2?.order_count || 0}x
-                                    </span>
-                                  </td>
+                                  {/* Ongkir Kurir (Dinamis) */}
+                                  {dynamicCouriers.map((dc) => {
+                                    const cData = getCourierFromList(row.courier?.couriers_list, dc.courier_id);
+                                    return (
+                                      <td key={`cell-pay-${row.date}-${dc.courier_id}`} className="py-2 px-2 text-right font-bold text-sky-800 dark:text-sky-300 bg-sky-50/20 dark:bg-sky-950/10 border-l border-sky-200/40 dark:border-sky-900/30">
+                                        <div>{formatRp(cData?.delivery_fee || 0)}</div>
+                                        <span className="text-[9.5px] font-normal text-gray-400">
+                                          {cData?.order_count || 0}x
+                                        </span>
+                                      </td>
+                                    );
+                                  })}
 
                                   {/* Total Ongkir Kurir */}
                                   <td className="py-2 px-2.5 text-right font-black text-sky-900 dark:text-sky-200 bg-sky-50/30 dark:bg-sky-950/20 border-r border-sky-200/40 dark:border-sky-900/30">
@@ -1822,7 +1836,7 @@ export default function AdminKeuangan() {
                                 {/* Rincian Accordion per Tanggal */}
                                 {isExpanded && (
                                   <tr className="bg-gray-50/70 dark:bg-gray-800/30 border-b border-gray-200 dark:border-gray-700 font-sans">
-                                    <td colSpan="15" className="py-2.5 px-3">
+                                    <td colSpan={13 + dynamicCouriers.length} className="py-2.5 px-3">
                                       <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                                         {/* A. Kontribusi Toko */}
                                         <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-2.5 rounded-none shadow-2xs">
@@ -1867,24 +1881,17 @@ export default function AdminKeuangan() {
                                             </span>
                                           </div>
                                           <div className="space-y-2">
-                                            <div className="p-1.5 bg-sky-50/50 dark:bg-sky-950/20 border border-sky-100 dark:border-sky-900/30 flex items-center justify-between">
-                                              <div>
-                                                <div className="text-[11px] font-bold text-sky-950 dark:text-sky-200">🛵 Kurir 1 (Pak Faris)</div>
-                                                <div className="text-[9.5px] text-gray-500 font-mono">{row.courier?.courier_1?.order_count || 0} pesanan diantar</div>
+                                            {(row.courier?.couriers_list && row.courier.couriers_list.length > 0 ? row.courier.couriers_list : dynamicCouriers).map((cItem, cIdx) => (
+                                              <div key={`exp-pay-c-${row.date}-${cItem.courier_id}-${cIdx}`} className="p-1.5 bg-sky-50/50 dark:bg-sky-950/20 border border-sky-100 dark:border-sky-900/30 flex items-center justify-between">
+                                                <div>
+                                                  <div className="text-[11px] font-bold text-sky-950 dark:text-sky-200">🛵 {cItem.courier_name || `Kurir #${cItem.courier_id}`}</div>
+                                                  <div className="text-[9.5px] text-gray-500 font-mono">{cItem.order_count || 0} pesanan diantar</div>
+                                                </div>
+                                                <div className="text-right font-mono font-black text-sky-900 dark:text-sky-200 text-xs">
+                                                  {formatRp(cItem.delivery_fee || 0)}
+                                                </div>
                                               </div>
-                                              <div className="text-right font-mono font-black text-sky-900 dark:text-sky-200 text-xs">
-                                                {formatRp(row.courier?.courier_1?.delivery_fee || 0)}
-                                              </div>
-                                            </div>
-                                            <div className="p-1.5 bg-sky-50/50 dark:bg-sky-950/20 border border-sky-100 dark:border-sky-900/30 flex items-center justify-between">
-                                              <div>
-                                                <div className="text-[11px] font-bold text-sky-950 dark:text-sky-200">🛵 Kurir 2 (Pak Feri)</div>
-                                                <div className="text-[9.5px] text-gray-500 font-mono">{row.courier?.courier_2?.order_count || 0} pesanan diantar</div>
-                                              </div>
-                                              <div className="text-right font-mono font-black text-sky-900 dark:text-sky-200 text-xs">
-                                                {formatRp(row.courier?.courier_2?.delivery_fee || 0)}
-                                              </div>
-                                            </div>
+                                            ))}
                                           </div>
                                         </div>
 
@@ -1954,12 +1961,14 @@ export default function AdminKeuangan() {
                             <td className="py-2.5 px-2 text-right text-gray-800 dark:text-gray-200 border-r border-emerald-300">
                               {formatRp(payrollSummary.total_satpam)}
                             </td>
-                            <td className="py-2.5 px-2 text-right text-sky-800 dark:text-sky-300 border-l border-sky-300">
-                              {formatRp(payrollSummary.total_courier_1)}
-                            </td>
-                            <td className="py-2.5 px-2 text-right text-sky-800 dark:text-sky-300 border-l border-sky-300">
-                              {formatRp(payrollSummary.total_courier_2)}
-                            </td>
+                            {dynamicCouriers.map((dc) => {
+                              const found = getCourierFromList(payrollSummary.couriers_breakdown, dc.courier_id);
+                              return (
+                                <td key={`foot-pay-${dc.courier_id}`} className="py-2.5 px-2 text-right text-sky-800 dark:text-sky-300 border-l border-sky-300">
+                                  {formatRp(found?.delivery_fee || 0)}
+                                </td>
+                              );
+                            })}
                             <td className="py-2.5 px-2.5 text-right text-sky-900 dark:text-sky-200 bg-sky-50/50 dark:bg-sky-950/20 border-r border-sky-300">
                               {formatRp(payrollSummary.total_couriers)}
                             </td>
