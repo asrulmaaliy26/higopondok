@@ -70,13 +70,37 @@ class AdminOrderController extends Controller
             $query->whereBetween('created_at', [$start, $end]);
         }
 
-        // Search by ID, User name, Santri name, Canteen name, Delivery location
+        // Search by ID, User name, Santri name, Canteen name, Delivery location, or Total Harga / Nominal
         $search = $request->query('search');
         if ($search) {
             $cleanSearch = ltrim(trim($search), '#');
-            $query->where(function ($q) use ($search, $cleanSearch) {
+            $isNumericQuery = $cleanSearch !== '' && preg_match('/^(?:rp\.?\s*)?[0-9.,\s]+$/i', $cleanSearch);
+            $numericSearch = $isNumericQuery ? preg_replace('/[^0-9]/', '', $cleanSearch) : '';
+            $isSqlite = DB::connection()->getDriverName() === 'sqlite';
+
+            $query->where(function ($q) use ($search, $cleanSearch, $numericSearch, $isSqlite) {
                 if ($cleanSearch !== '') {
                     $q->where('id', 'like', "%{$cleanSearch}%");
+                }
+                if ($numericSearch !== '') {
+                    $priceExpr = $isSqlite
+                        ? 'CAST(CAST(total_price AS INTEGER) AS TEXT)'
+                        : 'CAST(FLOOR(total_price) AS CHAR)';
+                    $sumExpr = $isSqlite
+                        ? 'CAST(CAST(SUM(total_price) AS INTEGER) AS TEXT)'
+                        : 'CAST(FLOOR(SUM(total_price)) AS CHAR)';
+
+                    $q->orWhereRaw("{$priceExpr} LIKE ?", ["%{$numericSearch}%"])
+                      ->orWhere(function ($wq) use ($numericSearch, $sumExpr) {
+                          $wq->whereNotNull('checkout_id')
+                             ->whereIn('checkout_id', function ($sub) use ($numericSearch, $sumExpr) {
+                                 $sub->select('checkout_id')
+                                     ->from('orders')
+                                     ->whereNotNull('checkout_id')
+                                     ->groupBy('checkout_id')
+                                     ->havingRaw("{$sumExpr} LIKE ?", ["%{$numericSearch}%"]);
+                             });
+                      });
                 }
                 $q->orWhere('recipient_santri_name', 'like', "%{$search}%")
                   ->orWhere('recipient_santri_room', 'like', "%{$search}%")

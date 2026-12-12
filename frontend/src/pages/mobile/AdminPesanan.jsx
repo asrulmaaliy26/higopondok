@@ -1496,7 +1496,7 @@ export default function AdminPesanan() {
               <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Cari santri, toko, ID..."
+                placeholder="Cari santri, toko, ID, nominal..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full h-[29px] pl-7 pr-2.5 border rounded-none text-xs bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-800 dark:text-white focus:ring-1 focus:ring-green-500 focus:outline-none font-medium placeholder:text-gray-400"
