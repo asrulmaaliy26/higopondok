@@ -1591,6 +1591,11 @@ class AdminOrderController extends Controller
         return DB::transaction(function () use ($request, $id) {
             $order = Order::with(['canteen', 'user', 'items.product', 'courier'])->lockForUpdate()->findOrFail($id);
 
+            $isCustom = (bool) $order->is_custom || (!empty($order->custom_notes) && $order->items->isEmpty());
+            if (!$isCustom) {
+                return response()->json(['message' => 'Set harga dinamis hanya berlaku untuk Pesanan Khusus.'], 422);
+            }
+
             if ($order->payment_status === 'paid') {
                 return response()->json(['message' => 'Pesanan sudah berstatus Lunas, harga tidak dapat diubah lagi.'], 400);
             }

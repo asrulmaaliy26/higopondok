@@ -89,7 +89,7 @@ class OrderController extends Controller
                     'is_custom' => true,
                     'custom_notes' => $request->custom_notes,
                     'custom_items' => $customItems,
-                    'status' => 'pending',
+                    'status' => 'processing',
                     'payment_status' => 'unpaid',
                     'total_price' => 0, // Pending canteen setting price
                     'admin_fee' => $admin_fee,
@@ -107,7 +107,7 @@ class OrderController extends Controller
                 DB::commit();
 
                 return response()->json([
-                    'message' => 'Pesanan khusus berhasil dibuat. Menunggu penentuan harga dari toko.',
+                    'message' => 'Pesanan khusus berhasil dibuat dan langsung masuk antrean pengantaran (Diproses). Menunggu penetapan harga & pembayaran.',
                     'order' => $order
                 ], 201);
             }
@@ -1463,11 +1463,12 @@ class OrderController extends Controller
         $order = Order::findOrFail($id);
 
         $isOrderCourier = ($order->courier_id !== null && $order->courier_id === $user->id);
+        $isUnassignedCustomClaim = ($user->hasRole('kurir') && $order->is_custom && $order->courier_id === null);
         $isCanteenOwner = $order->canteen && $order->canteen->user_id === $user->id;
         $isAdmin = $user->hasRole('admin') || $user->hasRole('super_admin');
 
-        // ✅ Hanya kurir yang DITUGASKAN ke pesanan ini, pemilik kantin, atau admin
-        if (!$isOrderCourier && !$isCanteenOwner && !$isAdmin) {
+        // ✅ Kurir yang ditugaskan, kurir yang mengklaim pesanan khusus bebas, pemilik kantin, atau admin
+        if (!$isOrderCourier && !$isUnassignedCustomClaim && !$isCanteenOwner && !$isAdmin) {
             return response()->json(['message' => 'Anda tidak memiliki akses untuk mengunggah struk pesanan ini'], 403);
         }
 
@@ -1486,7 +1487,11 @@ class OrderController extends Controller
         $existing = is_array($order->proof_of_purchase) ? $order->proof_of_purchase : ($order->proof_of_purchase ? [$order->proof_of_purchase] : []);
         $merged = array_values(array_unique(array_merge($existing, $newPaths)));
 
-        $order->update(['proof_of_purchase' => $merged]);
+        $updatePayload = ['proof_of_purchase' => $merged];
+        if ($isUnassignedCustomClaim) {
+            $updatePayload['courier_id'] = $user->id;
+        }
+        $order->update($updatePayload);
 
         // Jika pesanan memiliki checkout_id, sinkronkan hanya ke pesanan terkait yang kurirnya SAMA
         if (!empty($order->checkout_id)) {
@@ -1523,11 +1528,12 @@ class OrderController extends Controller
         $order = Order::findOrFail($id);
 
         $isOrderCourier = ($order->courier_id !== null && $order->courier_id === $user->id);
+        $isUnassignedCustomClaim = ($user->hasRole('kurir') && $order->is_custom && $order->courier_id === null);
         $isCanteenOwner = $order->canteen && $order->canteen->user_id === $user->id;
         $isAdmin = $user->hasRole('admin') || $user->hasRole('super_admin');
 
-        // ✅ Hanya kurir yang DITUGASKAN ke pesanan ini, pemilik kantin, atau admin
-        if (!$isOrderCourier && !$isCanteenOwner && !$isAdmin) {
+        // ✅ Kurir yang ditugaskan, kurir yang mengklaim pesanan khusus bebas, pemilik kantin, atau admin
+        if (!$isOrderCourier && !$isUnassignedCustomClaim && !$isCanteenOwner && !$isAdmin) {
             return response()->json(['message' => 'Anda tidak memiliki akses untuk mengunggah bukti serah terima'], 403);
         }
 
@@ -1546,7 +1552,11 @@ class OrderController extends Controller
         $existing = is_array($order->proof_of_delivery) ? $order->proof_of_delivery : ($order->proof_of_delivery ? [$order->proof_of_delivery] : []);
         $merged = array_values(array_unique(array_merge($existing, $newPaths)));
 
-        $order->update(['proof_of_delivery' => $merged]);
+        $updatePayload = ['proof_of_delivery' => $merged];
+        if ($isUnassignedCustomClaim) {
+            $updatePayload['courier_id'] = $user->id;
+        }
+        $order->update($updatePayload);
 
         // Jika pesanan memiliki checkout_id, sinkronkan hanya ke pesanan terkait yang kurirnya SAMA
         if (!empty($order->checkout_id)) {
@@ -2336,7 +2346,7 @@ class OrderController extends Controller
             'courier_id' => $courierId,
             'is_custom' => true,
             'custom_notes' => $request->custom_notes,
-            'status' => 'pending',
+            'status' => 'processing',
             'payment_status' => 'unpaid',
             'total_price' => $totalPrice,
             'admin_fee' => $admin_fee,

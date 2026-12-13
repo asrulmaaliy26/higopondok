@@ -83,6 +83,9 @@ api.interceptors.request.use((config) => {
     if (store.originalAdmin && store.user) {
         config.headers['X-Impersonate-User-Id'] = store.user.id;
     }
+    if (config.data instanceof FormData && config.headers) {
+        delete config.headers['Content-Type'];
+    }
     return config;
 }, (error) => {
     if (error.config?._startedLoading) {

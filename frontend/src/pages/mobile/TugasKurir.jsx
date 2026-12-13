@@ -5,7 +5,7 @@ import {
   Package, Camera, CheckCircle, Upload, X, MessageCircle, Trash2, 
   FileText, Image as ImageIcon, Search, Store, User, MapPin, 
   ChevronDown, ChevronRight, Layers, Clock, Truck, RefreshCw, 
-  Phone, CheckSquare, AlertCircle, ShoppingBag, Filter, Calendar,
+  Phone, CheckSquare, Square, Copy, AlertCircle, ShoppingBag, Filter, Calendar,
   Download, ExternalLink, Printer, Flame, Wifi, WifiOff, AlertTriangle, ArrowRightLeft
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -170,10 +170,11 @@ export const normalizeCategory = (category, productName = '') => {
   return 'makanan';
 };
 
-// Helper Normalisasi Label Varian (Cegah duplikasi seperti "[Lv 0] • LV 0" menjadi "[Lv 0]")
-export const cleanVariantLabel = (str = '') => {
-  if (!str) return 'Standar / Original';
-  let cleaned = str.trim();
+// Helper Normalisasi Label Varian & Pisahkan Catatan Bebas
+// Contoh: "[Level 3] • tidak pedas cabe 1 aja" => baseLabel: "[Level 3]", customNote: "tidak pedas cabe 1 aja"
+export const splitVariantAndNote = (str = '') => {
+  if (!str) return { baseLabel: 'Standar / Original', customNote: null };
+  const cleaned = str.trim();
   const match = cleaned.match(/^\[(.*?)\]\s*(?:•\s*(.*))?$/);
   if (match) {
     const varPart = match[1].trim();
@@ -182,11 +183,19 @@ export const cleanVariantLabel = (str = '') => {
       const vNorm = varPart.toLowerCase().replace(/[\s_-]+/g, '');
       const nNorm = notePart.toLowerCase().replace(/[\s_-]+/g, '').replace(/^level/i, 'lv');
       if (vNorm === nNorm || vNorm.includes(nNorm) || nNorm.includes(vNorm)) {
-        return `[${varPart}]`;
+        return { baseLabel: `[${varPart}]`, customNote: null };
       }
+      return { baseLabel: `[${varPart}]`, customNote: notePart };
     }
+    return { baseLabel: `[${varPart}]`, customNote: null };
   }
-  return cleaned;
+  return { baseLabel: cleaned, customNote: null };
+};
+
+// Helper Normalisasi Label Varian (Cegah duplikasi seperti "[Lv 0] • LV 0" menjadi "[Lv 0]")
+export const cleanVariantLabel = (str = '') => {
+  const { baseLabel, customNote } = splitVariantAndNote(str);
+  return customNote ? `${baseLabel} • ${customNote}` : baseLabel;
 };
 
 // Helper Level Kepedasan (e.g. Mie Gacoan Level 1, 2, 3, 4, 6, 8)
@@ -412,6 +421,109 @@ export default function TugasKurir() {
     setIsManualRefreshing(true);
     await refetch();
     setTimeout(() => setIsManualRefreshing(false), 400);
+  };
+
+  // #1 Checklist "Sudah Dibeli / Masuk Tas" per item di Rekap Per Toko (simpan di localStorage per tanggal)
+  const bagStorageKey = `higo_kurir_bag_checked_${selectedDate || 'all'}`;
+  const [bagChecked, setBagChecked] = useState({});
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(bagStorageKey);
+      setBagChecked(saved ? JSON.parse(saved) : {});
+    } catch {
+      setBagChecked({});
+    }
+  }, [bagStorageKey]);
+
+  const toggleBagCheck = (canteenId, itemName) => {
+    const key = `${canteenId}::${itemName}`;
+    setBagChecked((prev) => {
+      const next = { ...prev };
+      if (next[key]) delete next[key];
+      else next[key] = true;
+      try {
+        localStorage.setItem(bagStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const resetCanteenBagChecks = (canteenId) => {
+    setBagChecked((prev) => {
+      const next = { ...prev };
+      Object.keys(next).forEach((k) => {
+        if (k.startsWith(`${canteenId}::`)) delete next[k];
+      });
+      try {
+        localStorage.setItem(bagStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  // #3 Salin WA / Cetak Rekap Dapur (Daftar Belanja Kasir Toko)
+  const buildCanteenKitchenText = (canteen) => {
+    const lines = [
+      `*DAFTAR BELANJA TOKO: ${canteen.canteenName.toUpperCase()}*`,
+      `Tanggal: ${selectedDate || 'Semua'} • ${canteen.orders.length} Order • Total Modal: Rp ${formatRupiah(canteen.totalCost)}`,
+      `--------------------------------`,
+    ];
+    (canteen.itemRecapList || []).forEach((item) => {
+      lines.push(`• *${item.quantity}x ${item.name}* [${String(item.category || '').toUpperCase()}]`);
+      (item.variantsList || []).forEach((v) => {
+        lines.push(`   - ${v.label}: ${v.quantity}x`);
+        (v.customNotesList || []).forEach((cn) => {
+          lines.push(`     ⚠️ ${cn.qty}x a.n. ${cn.buyerName}: "${cn.note}"`);
+        });
+      });
+    });
+    return lines.join('\n');
+  };
+
+  const handleCopyCanteenKitchenList = async (canteen) => {
+    const text = buildCanteenKitchenText(canteen);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`Daftar belanja ${canteen.canteenName} disalin!`);
+    } catch {
+      toast.error('Gagal menyalin teks');
+    }
+  };
+
+  const handlePrintCanteenKitchenList = (canteen) => {
+    const win = window.open('', '_blank', 'width=420,height=680');
+    if (!win) {
+      toast.error('Izinkan pop-up browser untuk mencetak rekap dapur.');
+      return;
+    }
+    const itemsHtml = (canteen.itemRecapList || []).map((item) => {
+      const variantsHtml = (item.variantsList || []).map((v) => {
+        const notesHtml = (v.customNotesList || []).map((cn) =>
+          `<div style="margin-left:12px;color:#b45309;font-size:11px;font-weight:bold;">⚠️ ${cn.qty}x (${cn.buyerName}): "${cn.note}"</div>`
+        ).join('');
+        return `<div style="margin-left:10px;font-size:12px;">- ${v.label}: <strong>${v.quantity}x</strong>${notesHtml}</div>`;
+      }).join('');
+      return `
+        <div style="border-bottom:1px dashed #ccc;padding:6px 0;">
+          <div style="font-weight:bold;font-size:13px;">[ ] ${item.quantity}x ${item.name} <span style="font-size:10px;color:#555;">(${item.category})</span></div>
+          ${variantsHtml}
+        </div>`;
+    }).join('');
+    win.document.write(`<!DOCTYPE html><html><head><title>Rekap Dapur - ${canteen.canteenName}</title>
+      <style>body{font-family:monospace,sans-serif;padding:14px;color:#111;max-width:380px;margin:0 auto;}h3{margin:0 0 4px 0;}</style>
+      </head><body>
+      <h3>REKAP BELANJA: ${canteen.canteenName}</h3>
+      <div style="font-size:11px;color:#444;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:8px;">
+        Tgl: ${selectedDate || '-'} | ${canteen.orders.length} Order | Modal: <strong>Rp ${formatRupiah(canteen.totalCost)}</strong>
+      </div>
+      ${itemsHtml}
+      <script>window.onload=function(){window.print();}</script></body></html>`);
+    win.document.close();
   };
 
   const handlePrintSingleReceipt = (orderToPrint) => {
@@ -952,6 +1064,8 @@ export default function TugasKurir() {
         if (order.status !== 'completed') return false;
       } else if (statusTab === 'pindahan') {
         if (!isOrderPindahan(order)) return false;
+      } else if (statusTab === 'custom') {
+        if (!isCustomOrderItem(order)) return false;
       }
 
       // 1b. Recipient Type Filter (Semua / Guru / Santri)
@@ -1205,8 +1319,8 @@ export default function TugasKurir() {
       map[canteenId].customersMap[custKey].orders.push(order);
       map[canteenId].customersMap[custKey].totalCost += orderModalCost;
 
-      // Helper untuk menambahkan item ke target recap map
-      const pushItemToRecap = (targetMap, name, itemCat, qty, costTotal, variantLabel, buyerName) => {
+      // Helper untuk menambahkan item ke target recap map (kelompokkan berdasarkan varian utama, simpan catatan bebas terpisah)
+      const pushItemToRecap = (targetMap, name, itemCat, qty, costTotal, variantLabel, buyerName, customNote = null) => {
         if (!targetMap[name]) {
           targetMap[name] = { 
             name, 
@@ -1224,13 +1338,21 @@ export default function TugasKurir() {
             label: variantLabel,
             quantity: 0,
             total: 0,
-            santriNames: []
+            santriNames: [],
+            customNotesList: []
           };
         }
         targetMap[name].variants[variantLabel].quantity += qty;
         targetMap[name].variants[variantLabel].total += costTotal;
         if (!targetMap[name].variants[variantLabel].santriNames.includes(buyerName)) {
           targetMap[name].variants[variantLabel].santriNames.push(buyerName);
+        }
+        if (customNote) {
+          targetMap[name].variants[variantLabel].customNotesList.push({
+            qty,
+            note: customNote,
+            buyerName
+          });
         }
       };
 
@@ -1240,7 +1362,7 @@ export default function TugasKurir() {
           const name = item.product?.name || 'Makanan';
           const itemCat = normalizeCategory(item.product?.category, item.product?.name);
           const itemHppTotal = getItemModalTotalHpp(item);
-          const variantLabel = cleanVariantLabel(item.notes);
+          const { baseLabel: variantLabel, customNote } = splitVariantAndNote(item.notes);
 
           map[canteenId].totalItemCount += qty;
           map[canteenId].categoryStats[itemCat] = (map[canteenId].categoryStats[itemCat] || 0) + qty;
@@ -1248,20 +1370,20 @@ export default function TugasKurir() {
           map[canteenId].customersMap[custKey].items.push({
             ...item,
             category: itemCat,
-            variantLabel,
+            variantLabel: cleanVariantLabel(item.notes),
             orderId: order.id,
             orderStatus: order.status,
             isPindahan,
           });
 
           // 1. Masukkan ke rekap gabungan
-          pushItemToRecap(map[canteenId].itemRecap, name, itemCat, qty, itemHppTotal, variantLabel, santriName);
+          pushItemToRecap(map[canteenId].itemRecap, name, itemCat, qty, itemHppTotal, variantLabel, santriName, customNote);
 
           // 2. Masukkan ke rekap spesifik: Pindahan vs Hari Ini
           if (isPindahan) {
-            pushItemToRecap(map[canteenId].pindahanItemRecap, name, itemCat, qty, itemHppTotal, variantLabel, santriName);
+            pushItemToRecap(map[canteenId].pindahanItemRecap, name, itemCat, qty, itemHppTotal, variantLabel, santriName, customNote);
           } else {
-            pushItemToRecap(map[canteenId].todayItemRecap, name, itemCat, qty, itemHppTotal, variantLabel, santriName);
+            pushItemToRecap(map[canteenId].todayItemRecap, name, itemCat, qty, itemHppTotal, variantLabel, santriName, customNote);
           }
         });
       } else if (order.is_custom || order.custom_notes) {
@@ -1389,6 +1511,7 @@ export default function TugasKurir() {
       processing: baseOrders.filter(o => o.status === 'processing').length,
       completed: baseOrders.filter(o => o.status === 'completed').length,
       pindahan: baseOrders.filter(o => isOrderPindahan(o)).length,
+      custom: baseOrders.filter(o => isCustomOrderItem(o)).length,
     };
   }, [orders, currentUser?.id, recipientFilter]);
 
@@ -1405,6 +1528,7 @@ export default function TugasKurir() {
       if (statusTab === 'processing' && order.status !== 'processing') return false;
       if (statusTab === 'completed' && order.status !== 'completed') return false;
       if (statusTab === 'pindahan' && !isOrderPindahan(order)) return false;
+      if (statusTab === 'custom' && !isCustomOrderItem(order)) return false;
       if (selectedCanteenFilter !== 'all' && order.canteen_id?.toString() !== selectedCanteenFilter.toString()) return false;
       const isTeacher = checkIsTeacherOrder(order);
       if (recipientFilter === 'guru' && !isTeacher) return false;
@@ -1451,6 +1575,9 @@ export default function TugasKurir() {
     let pindahanDeliveryFee = 0;
     let todayOrdersCount = 0;
     let pindahanOrdersCount = 0;
+    let customOrdersCount = 0;
+    let customProducts = 0;
+    let customDeliveryFee = 0;
     let excludedCancelledCount = 0;
     let excludedPendingCount = 0;
 
@@ -1467,9 +1594,16 @@ export default function TugasKurir() {
       const deliveryFee = parseFloat(order.delivery_fee || 0);
       const modalBelanja = getOrderModalBelanja(order);
       const isPind = isOrderPindahan(order);
+      const isCust = isCustomOrderItem(order);
 
       totalDeliveryFee += deliveryFee;
       totalProducts += modalBelanja;
+
+      if (isCust) {
+        customOrdersCount++;
+        customProducts += modalBelanja;
+        customDeliveryFee += deliveryFee;
+      }
 
       if (isPind) {
         pindahanOrdersCount++;
@@ -1484,6 +1618,7 @@ export default function TugasKurir() {
 
     const grandTotal = totalProducts + totalDeliveryFee;
     const hasPindahan = pindahanOrdersCount > 0;
+    const hasCustom = customOrdersCount > 0;
 
     return {
       totalProducts,
@@ -1495,11 +1630,16 @@ export default function TugasKurir() {
       pindahanProducts,
       pindahanDeliveryFee,
       pindahanGrandTotal: pindahanProducts + pindahanDeliveryFee,
+      customOrdersCount,
+      customProducts,
+      customDeliveryFee,
+      customGrandTotal: customProducts + customDeliveryFee,
       todayOrdersCount,
       pindahanOrdersCount,
       excludedCancelledCount,
       excludedPendingCount,
       hasPindahan,
+      hasCustom,
       totalOrders: todayOrdersCount + pindahanOrdersCount
     };
   }, [filteredOrders, statusTab]);
@@ -1789,6 +1929,9 @@ export default function TugasKurir() {
                 {tabCounts.pindahan > 0 && (
                   <option value="pindahan">📅 Pindahan ({tabCounts.pindahan})</option>
                 )}
+                {tabCounts.custom > 0 && (
+                  <option value="custom">✨ Pesanan Khusus ({tabCounts.custom})</option>
+                )}
                 <option value="completed">✅ Selesai ({tabCounts.completed})</option>
               </select>
             </div>
@@ -1878,6 +2021,23 @@ export default function TugasKurir() {
                 className="px-1.5 py-0.2 bg-amber-200 dark:bg-amber-900 text-amber-950 dark:text-amber-100 border border-amber-400 dark:border-amber-700 text-[9px] font-black cursor-pointer uppercase shrink-0 hover:bg-amber-300 transition-colors"
               >
                 {statusTab === 'pindahan' ? 'Semua' : 'Filter Pindahan'}
+              </button>
+            </div>
+          )}
+
+          {/* Banner Ramping Pesanan Khusus (Jika Ada, Terpisah seperti Pindahan) */}
+          {filteredSummary.hasCustom && (
+            <div className="flex items-center justify-between px-2 py-1 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/80 text-[10px] font-bold text-emerald-900 dark:text-emerald-200">
+              <span className="flex items-center gap-1 truncate">
+                <span>✨</span>
+                <span className="truncate">Ada {filteredSummary.customOrdersCount} pesanan khusus / titip beli (Modal: Rp {formatRupiah(filteredSummary.customProducts)} • Ongkir: Rp {formatRupiah(filteredSummary.customDeliveryFee)})</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setStatusTab(statusTab === 'custom' ? 'all' : 'custom')}
+                className="px-1.5 py-0.2 bg-emerald-200 dark:bg-emerald-900 text-emerald-950 dark:text-emerald-100 border border-emerald-400 dark:border-emerald-700 text-[9px] font-black cursor-pointer uppercase shrink-0 hover:bg-emerald-300 transition-colors"
+              >
+                {statusTab === 'custom' ? 'Semua' : 'Filter Khusus'}
               </button>
             </div>
           )}
@@ -2148,6 +2308,18 @@ export default function TugasKurir() {
                                     #ORD-{order.id}
                                   </span>
                                 </div>
+
+                                {isCustomOrderItem(order) && (parseFloat(order.total_price || 0) === 0 || order.payment_status !== 'paid') && (
+                                  <div className={`px-2 py-0.5 text-[9.5px] font-black uppercase border flex items-center justify-between ${
+                                    parseFloat(order.total_price || 0) === 0
+                                      ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border-red-300 dark:border-red-700'
+                                      : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                                  }`}>
+                                    <span>
+                                      {parseFloat(order.total_price || 0) === 0 ? '⏳ PESANAN KHUSUS: BELUM SET HARGA (UNPAID)' : '⚠️ PESANAN KHUSUS: MENUNGGU BAYAR'}
+                                    </span>
+                                  </div>
+                                )}
 
                                 {/* Items per toko */}
                                 {order.order_notes && (
@@ -2565,6 +2737,15 @@ export default function TugasKurir() {
 
                         {/* 3. COMPACT FOOD ITEMS BOX */}
                         <div className="bg-green-50/30 dark:bg-gray-800/50 rounded-lg p-2 space-y-0.5 text-xs border border-green-100/60 dark:border-gray-800">
+                          {isCustomOrderItem(order) && (parseFloat(order.total_price || 0) === 0 || order.payment_status !== 'paid') && (
+                            <div className={`px-2 py-0.5 mb-1 text-[9.5px] font-black uppercase border ${
+                              parseFloat(order.total_price || 0) === 0
+                                ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border-red-300 dark:border-red-700'
+                                : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                            }`}>
+                              {parseFloat(order.total_price || 0) === 0 ? '⏳ PESANAN KHUSUS: BELUM SET HARGA (UNPAID)' : '⚠️ PESANAN KHUSUS: MENUNGGU BAYAR'}
+                            </div>
+                          )}
                           {order.order_notes && (
                             <div className="text-[11.5px] font-bold text-emerald-950 dark:text-emerald-100 bg-emerald-100/90 dark:bg-emerald-950/80 p-1.5 border border-emerald-400 dark:border-emerald-700 mb-1 rounded-none flex items-start gap-1">
                               <span className="shrink-0 text-emerald-700 dark:text-emerald-400">💌</span>
@@ -2976,6 +3157,34 @@ export default function TugasKurir() {
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
+                        {/* #3 Salin WA Daftar Belanja Dapur */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleCopyCanteenKitchenList(canteen);
+                          }}
+                          className="px-1.5 py-1 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 rounded-none border border-amber-300 dark:border-amber-700 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                          title={`Salin daftar belanja dapur ${canteen.canteenName}`}
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span className="hidden sm:inline">Salin Dapur</span>
+                        </button>
+
+                        {/* #3 Cetak Daftar Belanja Dapur */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handlePrintCanteenKitchenList(canteen);
+                          }}
+                          className="px-1.5 py-1 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 rounded-none border border-emerald-300 dark:border-emerald-700 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                          title={`Cetak daftar belanja kasir/dapur ${canteen.canteenName}`}
+                        >
+                          <Printer className="w-3 h-3" />
+                          <span className="hidden sm:inline">Dapur</span>
+                        </button>
+
                         {/* Print Canteen Manifest */}
                         <button
                           type="button"
@@ -3026,14 +3235,34 @@ export default function TugasKurir() {
                         
                         {/* 1. REKAP TOTAL MAKANAN DI TOKO INI (DIPISAHKAN ANTARA PESANAN HARI INI & PINDAHAN) */}
                         {(() => {
+                          const totalItemsInCanteen = (canteen.itemRecapList || []).length;
+                          const checkedCount = (canteen.itemRecapList || []).filter((it) => bagChecked[`${canteen.canteenId}::${it.name}`]).length;
+
                           const renderRecapItemsList = (itemsList, isPindahanSection = false) => {
                             return (
                               <div className="divide-y divide-gray-200 dark:divide-gray-800">
-                                {itemsList.map((item, idx) => (
-                                  <div key={idx} className="py-2 first:pt-1 last:pb-1 space-y-1.5">
+                                {itemsList.map((item, idx) => {
+                                  const isBagChecked = !!bagChecked[`${canteen.canteenId}::${item.name}`];
+                                  return (
+                                  <div key={idx} className={`py-2 first:pt-1 last:pb-1 space-y-1.5 transition-opacity ${isBagChecked ? 'opacity-55 bg-green-50/40 dark:bg-green-950/20' : ''}`}>
                                     {/* Main Product Row */}
                                     <div className="flex items-center justify-between gap-2">
                                       <div className="flex items-center gap-2 min-w-0">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            toggleBagCheck(canteen.canteenId, item.name);
+                                          }}
+                                          className={`p-0.5 rounded-none border cursor-pointer shrink-0 ${
+                                            isBagChecked
+                                              ? 'bg-green-600 border-green-600 text-white'
+                                              : 'bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-600 text-gray-400 hover:border-green-500'
+                                          }`}
+                                          title={isBagChecked ? 'Sudah masuk tas (klik untuk batal)' : 'Tandai sudah dibeli / masuk tas'}
+                                        >
+                                          {isBagChecked ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}
+                                        </button>
                                         <span className={`px-2 py-0.5 text-xs font-mono font-black shrink-0 rounded-none ${
                                           isPindahanSection ? 'bg-amber-600 text-white' : 'bg-green-700 text-white'
                                         }`}>
@@ -3041,7 +3270,7 @@ export default function TugasKurir() {
                                         </span>
                                         <div className="min-w-0">
                                           <div className="flex items-center gap-1.5 flex-wrap">
-                                            <span className="text-xs font-black text-gray-900 dark:text-white uppercase tracking-tight">
+                                            <span className={`text-xs font-black uppercase tracking-tight ${isBagChecked ? 'line-through text-gray-500 dark:text-gray-400' : 'text-gray-900 dark:text-white'}`}>
                                               {item.name}
                                             </span>
                                             <span className="text-[9px] font-bold px-1.5 py-0.2 bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-300 dark:border-gray-700 uppercase">
@@ -3106,18 +3335,60 @@ export default function TugasKurir() {
                                               );
                                             })}
                                           </div>
+
+                                          {/* Catatan Khusus Per Varian (Misal: Level 3 tapi cabe 1 aja) */}
+                                          {item.variantsList.some(v => v.customNotesList && v.customNotesList.length > 0) && (
+                                            <div className="space-y-1 pt-1 border-t border-dashed border-amber-300 dark:border-amber-800/70">
+                                              {item.variantsList.flatMap((v, vIdx) =>
+                                                (v.customNotesList || []).map((cn, cnIdx) => (
+                                                  <div
+                                                    key={`cn-${vIdx}-${cnIdx}`}
+                                                    className="px-2 py-1 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-[10px] text-amber-900 dark:text-amber-200 flex items-start gap-1.5"
+                                                  >
+                                                    <span className="shrink-0 font-black">⚠️</span>
+                                                    <span className="leading-snug">
+                                                      <strong className="font-mono">{cn.qty}x</strong> ({v.label}) a.n. <strong>{cn.buyerName}</strong>: <span className="italic font-semibold">"{cn.note}"</span>
+                                                    </span>
+                                                  </div>
+                                                ))
+                                              )}
+                                            </div>
+                                          )}
                                         </div>
                                       </div>
                                     )}
                                   </div>
-                                ))}
+                                  );
+                                })}
                               </div>
                             );
                           };
 
+                          const bagProgressBanner = totalItemsInCanteen > 0 && (
+                            <div className="flex items-center justify-between px-2 py-1 bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800 text-[10px]">
+                              <span className="font-bold text-green-800 dark:text-green-300 flex items-center gap-1.5">
+                                <CheckSquare className="w-3.5 h-3.5 text-green-600" />
+                                <span>Checklist Masuk Tas: <strong className="font-mono">{checkedCount}/{totalItemsInCanteen}</strong> item</span>
+                              </span>
+                              {checkedCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    resetCanteenBagChecks(canteen.canteenId);
+                                  }}
+                                  className="px-1.5 py-0.2 bg-white dark:bg-gray-900 border border-green-300 dark:border-green-700 text-[9.5px] font-bold text-green-700 dark:text-green-300 hover:bg-green-100 cursor-pointer"
+                                >
+                                  Reset
+                                </button>
+                              )}
+                            </div>
+                          );
+
                           if (canteen.hasPindahan && canteen.pindahanItemRecapList.length > 0) {
                             return (
                               <div className="space-y-2">
+                                {bagProgressBanner}
                                 {/* BAGIAN ATAS: REKAP MENU HARI INI */}
                                 <div className="bg-white dark:bg-gray-900 p-2 sm:p-2.5 rounded-none border border-gray-300 dark:border-gray-700 shadow-xs space-y-1.5">
                                   <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 pb-1 flex-wrap gap-1">
@@ -3199,6 +3470,8 @@ export default function TugasKurir() {
                                   {canteen.itemRecapList.length} Menu Berbeda
                                 </span>
                               </div>
+
+                              {bagProgressBanner}
 
                               {renderRecapItemsList(canteen.itemRecapList, false)}
 

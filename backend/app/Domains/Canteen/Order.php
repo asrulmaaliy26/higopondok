@@ -496,6 +496,18 @@ class Order extends Model
         $pindahanVoucherDiscount = 0;
         $pindahanGrandTotal = 0;
 
+        $customOrdersCount = 0;
+        $customProducts = 0;
+        $customHpp = 0;
+        $customProfit = 0;
+        $customDeliveryFee = 0;
+        $customCourierNetDeliveryFee = 0;
+        $customCourierCutToAdmin = 0;
+        $customAdminFee = 0;
+        $customBaseAdminFee = 0;
+        $customVoucherDiscount = 0;
+        $customGrandTotal = 0;
+
         $canteenRecap = [];
         $dailyRecap = [];
         $userRecap = [];
@@ -543,6 +555,20 @@ class Order extends Model
             $totalCourierCutToAdmin += $courierCutToAdmin;
             $totalVoucherDiscount += $voucherDiscount;
             $grandTotal += $totalPrice;
+
+            if ($order->is_custom) {
+                $customOrdersCount++;
+                $customProducts += $productsSubtotal;
+                $customHpp += $orderHpp;
+                $customProfit += ($productsSubtotal - $orderHpp);
+                $customDeliveryFee += $deliveryFee;
+                $customCourierNetDeliveryFee += $deliveryFee;
+                $customCourierCutToAdmin += $courierCutToAdmin;
+                $customAdminFee += $adminFee;
+                $customBaseAdminFee += $baseAdminFee;
+                $customVoucherDiscount += $voucherDiscount;
+                $customGrandTotal += $totalPrice;
+            }
 
             if ($isPindahan) {
                 $pindahanOrdersCount++;
@@ -805,7 +831,21 @@ class Order extends Model
                     $productBreakdown[$prodId]['total_hpp'] += $itemTotalHpp;
                     $productBreakdown[$prodId]['total_profit'] += $itemProfit;
 
-                    if ($isPindahan) {
+                    if ($order->is_custom) {
+                $customOrdersCount++;
+                $customProducts += $productsSubtotal;
+                $customHpp += $orderHpp;
+                $customProfit += ($productsSubtotal - $orderHpp);
+                $customDeliveryFee += $deliveryFee;
+                $customCourierNetDeliveryFee += $deliveryFee;
+                $customCourierCutToAdmin += $courierCutToAdmin;
+                $customAdminFee += $adminFee;
+                $customBaseAdminFee += $baseAdminFee;
+                $customVoucherDiscount += $voucherDiscount;
+                $customGrandTotal += $totalPrice;
+            }
+
+            if ($isPindahan) {
                         if (!isset($pindahanProductBreakdown[$prodId])) {
                             $pindahanProductBreakdown[$prodId] = [
                                 'product_id' => $prodId,
@@ -873,7 +913,21 @@ class Order extends Model
                 $productBreakdown[$prodKey]['total_hpp'] += $customHpp;
                 $productBreakdown[$prodKey]['total_profit'] += $customProfit;
 
-                if ($isPindahan) {
+                if ($order->is_custom) {
+                $customOrdersCount++;
+                $customProducts += $productsSubtotal;
+                $customHpp += $orderHpp;
+                $customProfit += ($productsSubtotal - $orderHpp);
+                $customDeliveryFee += $deliveryFee;
+                $customCourierNetDeliveryFee += $deliveryFee;
+                $customCourierCutToAdmin += $courierCutToAdmin;
+                $customAdminFee += $adminFee;
+                $customBaseAdminFee += $baseAdminFee;
+                $customVoucherDiscount += $voucherDiscount;
+                $customGrandTotal += $totalPrice;
+            }
+
+            if ($isPindahan) {
                     if (!isset($pindahanProductBreakdown[$prodKey])) {
                         $pindahanProductBreakdown[$prodKey] = [
                             'product_id' => $prodKey,
@@ -1060,6 +1114,28 @@ class Order extends Model
                 'today_profit' => $todayProfit,
                 'pindahan_profit' => $pindahanProfit,
                 'has_pindahan' => $pindahanOrdersCount > 0,
+                'has_custom' => $customOrdersCount > 0,
+                'custom_orders_count' => $customOrdersCount,
+                'custom_products' => $customProducts,
+                'custom_hpp' => $customHpp,
+                'custom_profit' => $customProfit,
+                'custom_delivery_fee' => $customDeliveryFee,
+                'custom_admin_fee' => $customAdminFee,
+                'custom_grand_total' => $customGrandTotal,
+                'custom_summary' => [
+                    'total_orders' => $customOrdersCount,
+                    'total_products' => $customProducts,
+                    'total_hpp' => $customHpp,
+                    'total_profit' => $customProfit,
+                    'total_delivery_fee' => $customDeliveryFee,
+                    'total_courier_net_delivery_fee' => $customCourierNetDeliveryFee,
+                    'total_courier_cut_to_admin' => $customCourierCutToAdmin,
+                    'total_admin_fee' => $customAdminFee,
+                    'total_base_admin_fee' => $customBaseAdminFee,
+                    'total_voucher_discount' => $customVoucherDiscount,
+                    'net_admin_fee' => max(0, $customAdminFee - $customVoucherDiscount),
+                    'grand_total' => $customGrandTotal,
+                ],
                 'today_summary' => [
                     'total_orders' => $todayOrdersCount,
                     'total_products' => $todayProducts,

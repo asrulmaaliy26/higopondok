@@ -1211,6 +1211,43 @@ export default function AdminPesanan() {
     setShowSetPriceModal(true);
   };
 
+  // Mutation Upload Bukti Antar oleh Superadmin (khususnya untuk Pesanan Khusus)
+  const deliveryProofTargetOrderRef = React.useRef(null);
+  const deliveryProofFileInputRef = React.useRef(null);
+
+  const uploadDeliveryProofMutation = useMutation({
+    mutationFn: async ({ orderId, files }) => {
+      const formData = new FormData();
+      Array.from(files).forEach((f) => formData.append('proof_of_delivery[]', f));
+      const res = await api.post(`/orders/${orderId}/delivery-proof`, formData);
+      return res.data;
+    },
+    onSuccess: (data) => {
+      toast.success(data?.message || 'Bukti antar berhasil diunggah!');
+      queryClient.invalidateQueries({ queryKey: ['admin_orders'] });
+      queryClient.invalidateQueries({ queryKey: ['courier_orders'] });
+    },
+    onError: (err) => {
+      toast.error(err.response?.data?.message || 'Gagal mengunggah bukti antar');
+    },
+  });
+
+  const handleTriggerDeliveryProofUpload = (order) => {
+    deliveryProofTargetOrderRef.current = order;
+    if (deliveryProofFileInputRef.current) {
+      deliveryProofFileInputRef.current.value = '';
+      deliveryProofFileInputRef.current.click();
+    }
+  };
+
+  const handleDeliveryProofFileSelected = (e) => {
+    const files = e.target.files;
+    const target = deliveryProofTargetOrderRef.current;
+    if (files && files.length > 0 && target) {
+      uploadDeliveryProofMutation.mutate({ orderId: target.id, files });
+    }
+  };
+
   const handleDeleteConfirm = () => {
     if (!orderToDelete) return;
     deleteOrderMutation.mutate(orderToDelete.id);
@@ -2294,6 +2331,18 @@ export default function AdminPesanan() {
                                         <span>{parseFloat(order.total_price || 0) === 0 ? 'Set Harga' : 'Edit Harga'}</span>
                                       </button>
                                     )}
+                                    {order.is_custom && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTriggerDeliveryProofUpload(order)}
+                                        disabled={uploadDeliveryProofMutation.isPending}
+                                        className="h-6.5 px-2 bg-green-700 hover:bg-green-800 active:scale-95 text-white rounded-none text-[10px] font-bold transition-all flex items-center gap-1 shadow-2xs shrink-0 cursor-pointer disabled:opacity-50"
+                                        title="Unggah foto bukti pengantaran pesanan khusus"
+                                      >
+                                        <Upload className="w-2.5 h-2.5" />
+                                        <span>+ Bukti Antar</span>
+                                      </button>
+                                    )}
                                   </div>
 
                                   {/* Dropdown Menu Aksi Toko */}
@@ -2656,6 +2705,22 @@ export default function AdminPesanan() {
               {/* Metric Cards - Ultra Dense (Terpisah Hari Ini dan Pindahan jika ada) */}
               {(() => {
                 const hasPindahan = Boolean(recapData?.summary?.has_pindahan);
+                const hasCustom = Boolean(recapData?.summary?.has_custom);
+                const customSummary = recapData?.summary?.custom_summary || {
+                  total_orders: recapData?.summary?.custom_orders_count || 0,
+                  total_products: recapData?.summary?.custom_products || 0,
+                  total_hpp: recapData?.summary?.custom_hpp || 0,
+                  total_profit: recapData?.summary?.custom_profit || 0,
+                  total_delivery_fee: recapData?.summary?.custom_delivery_fee || 0,
+                  total_courier_net_delivery_fee: recapData?.summary?.custom_delivery_fee || 0,
+                  total_courier_cut_to_admin: 0,
+                  total_delivery_discount: 0,
+                  total_admin_fee: recapData?.summary?.custom_admin_fee || 0,
+                  total_base_admin_fee: recapData?.summary?.custom_admin_fee || 0,
+                  total_voucher_discount: 0,
+                  net_admin_fee: recapData?.summary?.custom_admin_fee || 0,
+                  grand_total: recapData?.summary?.custom_grand_total || 0,
+                };
                 const todaySummary = recapData?.summary?.today_summary || {
                   total_orders: recapData?.summary?.today_orders_count ?? recapData?.summary?.total_orders,
                   total_products: recapData?.summary?.today_products ?? recapData?.summary?.total_products,
@@ -2839,6 +2904,17 @@ export default function AdminPesanan() {
                         true, 
                         `Rekapitulasi Pesanan Pindahan (Dari Tanggal Lain / Kemarin)`
                       )
+                    )}
+
+                    {/* Blok 2b: Rekapan Khusus Pesanan Khusus / Titip Beli (Terpisah seperti Pindahan) */}
+                    {hasCustom && (
+                      <div className="p-2 sm:p-2.5 bg-emerald-50/40 dark:bg-emerald-950/20 border-2 border-emerald-400 dark:border-emerald-700/80 rounded-none">
+                        {renderCardsGrid(
+                          customSummary,
+                          false,
+                          '✨ Rekapitulasi Pesanan Khusus / Titip Beli (Terpisah)'
+                        )}
+                      </div>
                     )}
 
                     {/* Blok 3: Total Akumulasi Gabungan jika ada pesanan pindahan */}
@@ -5670,6 +5746,15 @@ export default function AdminPesanan() {
       )}
 
       {/* MODAL OPER / PINDAH KURIR PESANAN KHUSUS */}
+      <input
+        ref={deliveryProofFileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={handleDeliveryProofFileSelected}
+      />
+
       <TransferCourierModal
         isOpen={Boolean(transferCustomOrder)}
         order={transferCustomOrder}

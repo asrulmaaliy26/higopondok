@@ -8,9 +8,19 @@ import { compressImageFile } from '../../lib/fileUtils';
 const CATEGORY_PRESETS = [
   { id: 'Makanan', label: '🍜 Makanan' },
   { id: 'Minuman', label: '🥤 Minuman' },
-  { id: 'Snack', label: '🍿 Snack / Camilan' },
+  { id: 'Camilan', label: '🍿 Camilan' },
   { id: 'Lainnya', label: '📦 Lainnya' }
 ];
+
+const normalizePresetCategory = (rawCategory = '') => {
+  const raw = String(rawCategory || '').trim();
+  const lower = raw.toLowerCase();
+  if (!raw || lower.includes('makan')) return 'Makanan';
+  if (lower.includes('minum')) return 'Minuman';
+  if (lower.includes('snack') || lower.includes('camilan')) return 'Camilan';
+  const exact = CATEGORY_PRESETS.find((c) => c.id.toLowerCase() === lower);
+  return exact ? exact.id : 'Lainnya';
+};
 
 const DEFAULT_VARIANT_CONFIG = {
   spicy: { enabled: false, maxLevel: 3 },
@@ -56,11 +66,12 @@ export const ProductFormModal = ({
           : (hpjVal ? Math.max(0, parseInt(hpjVal, 10) - 1000).toString() : '');
 
         const existingCategory = editingProduct.category || 'Makanan';
-        const isPreset = CATEGORY_PRESETS.some(c => c.id.toLowerCase() === existingCategory.toLowerCase());
+        const matchedPreset = normalizePresetCategory(existingCategory);
+        const isPreset = matchedPreset !== 'Lainnya';
 
         setProductData({
           name: editingProduct.name || '',
-          category: isPreset ? existingCategory : 'Lainnya',
+          category: matchedPreset,
           description: editingProduct.description || '',
           hpp: hppVal,
           price: hpjVal,
@@ -489,6 +500,7 @@ export const ProductFormModal = ({
             {productData.category === 'Lainnya' && (
               <div className="mt-1.5">
                 <input
+                  required
                   type="text"
                   placeholder="Ketik kategori khusus (misal: Sembako, Alat Tulis)..."
                   value={customCategoryInput}

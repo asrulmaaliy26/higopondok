@@ -636,6 +636,19 @@ export const ProductOptionModal = ({
               onChange={(e) => setCustomNotes(e.target.value)}
               className="w-full px-2.5 py-1.5 rounded-none border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs focus:ring-1 focus:ring-green-500 focus:outline-hidden"
             />
+            {(() => {
+              const selectedSpicyName = hasSpicy ? (spicyOptions.find(s => s.id === selectedSpicy)?.name || '') : '';
+              const isHighSpicy = /(?:level|lv|lvl)\s*([2-9]|\d{2,})|pedas|sedang|extra/i.test(selectedSpicyName);
+              const isNonSpicyNote = /(?:tidak\s*pedas|ga\s*pedas|gak\s*pedas|tdk\s*pedas|jangan\s*pedas|tanpa\s*cabe|cabe\s*[01]\b|nol\s*cabe|no\s*spicy)/i.test(customNotes);
+              if (isHighSpicy && isNonSpicyNote) {
+                return (
+                  <div className="p-2 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-[10.5px] text-amber-900 dark:text-amber-200 font-medium leading-snug">
+                    ⚠️ Anda memilih <strong>{selectedSpicyName}</strong> tetapi menulis catatan tidak pedas / cabe sedikit. Pastikan pilihan level Anda sudah sesuai agar penjual tidak bingung.
+                  </div>
+                );
+              }
+              return null;
+            })()}
           </div>
         </div>
 

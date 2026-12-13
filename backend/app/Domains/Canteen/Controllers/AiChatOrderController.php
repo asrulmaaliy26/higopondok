@@ -253,7 +253,7 @@ class AiChatOrderController extends Controller
                     'is_custom' => true,
                     'custom_notes' => $customNotes,
                     'custom_items' => $customItems,
-                    'status' => 'pending',
+                    'status' => 'processing',
                     'payment_status' => 'unpaid',
                     'total_price' => 0,
                     'delivery_fee' => Order::CUSTOM_DELIVERY_FEE, // 3500

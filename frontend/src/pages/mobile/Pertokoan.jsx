@@ -514,18 +514,19 @@ export default function Pertokoan() {
 
   // Save/Update Product Mutation (Admin / Super Admin)
   const saveProductMutation = useMutation({
-    mutationFn: async (formData) => {
+    mutationFn: async (payload) => {
       const activeCanteenId = selectedCanteen.id;
+      const isForm = payload instanceof FormData;
       if (editingProduct) {
-        formData.append('_method', 'PUT');
-        const res = await axios.post(`/my-products/${editingProduct.id}?canteen_id=${activeCanteenId}`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        });
+        if (isForm) {
+          payload.append('_method', 'PUT');
+          const res = await axios.post(`/my-products/${editingProduct.id}?canteen_id=${activeCanteenId}`, payload);
+          return res.data;
+        }
+        const res = await axios.put(`/my-products/${editingProduct.id}?canteen_id=${activeCanteenId}`, payload);
         return res.data;
       }
-      const res = await axios.post(`/my-products?canteen_id=${activeCanteenId}`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+      const res = await axios.post(`/my-products?canteen_id=${activeCanteenId}`, payload);
       return res.data;
     },
     onSuccess: (data) => {
@@ -547,17 +548,38 @@ export default function Pertokoan() {
       }
     },
     onError: (err) => {
-      toast.error(err.response?.data?.message || 'Gagal menyimpan data menu');
+      const firstValidationError = err.response?.data?.errors
+        ? Object.values(err.response.data.errors).flat()[0]
+        : null;
+      const statusSuffix = err.response?.status ? ` (${err.response.status})` : '';
+      toast.error(firstValidationError || err.response?.data?.message || `Gagal menyimpan data menu${statusSuffix}`);
     }
   });
 
   const handleSaveProduct = async (data, file) => {
     if (!selectedCanteen) return;
-    const formData = new FormData();
     const priceVal = parseFloat(data.price || 0);
     const fallbackHpp = priceVal > 1000 ? priceVal - 1000 : priceVal;
     const finalHpp = data.hpp !== undefined && data.hpp !== '' ? parseFloat(data.hpp) : fallbackHpp;
 
+    // Jika edit menu tanpa mengganti foto, kirim JSON murni agar lebih cepat & bebas kendala boundary multipart di Safari/PWA
+    if (editingProduct && !file) {
+      await saveProductMutation.mutateAsync({
+        name: data.name,
+        category: data.category || '',
+        description: data.description || '',
+        variant_config: data.variant_config || null,
+        price: priceVal,
+        hpj: priceVal,
+        hpp: finalHpp,
+        stock: parseInt(data.stock || 0, 10),
+        is_available: data.is_available ? 1 : 0,
+        canteen_id: selectedCanteen.id,
+      });
+      return;
+    }
+
+    const formData = new FormData();
     formData.append('name', data.name);
     formData.append('category', data.category || '');
     formData.append('description', data.description || '');
