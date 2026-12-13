@@ -9,6 +9,7 @@ on:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: 🚚 Checkout Code
@@ -39,25 +40,48 @@ jobs:
           npm run build
 
       - name: 🔄 Copy React Build to Laravel
+        working-directory: ./backend
         run: |
           cp -r ../frontend/dist/* public/
           mv public/index.html resources/views/react_app.blade.php
-        working-directory: ./backend
 
-      - name: 🗜️ Create Archive
-        run: tar -czf /tmp/release.tar.gz --exclude=.git --exclude=frontend/node_modules --exclude=backend/node_modules . && mv /tmp/release.tar.gz .
+      - name: 📤 Upload Cepat ke Server (Rsync Delta / Fallback Tar Stream)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
 
-      - name: 📤 Upload Archive ke Server
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: root
-          key: ${{ secrets.VPS_SSH_KEY }}
-          port: 22
-          source: "release.tar.gz"
-          target: "/home/staialmannan/higopondok.id"
+          SSH_OPTS="-i ~/.ssh/id_deploy -p 22 -o StrictHostKeyChecking=no -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+          TARGET_DIR="/home/staialmannan/higopondok.id"
 
-      - name: ♻️ Extract & Setup di Server
+          # Pastikan folder tujuan ada
+          ssh $SSH_OPTS root@"$VPS_HOST" "mkdir -p $TARGET_DIR/backend"
+
+          # Jika server memiliki rsync, kirim hanya file yang berubah (delta sync -> hitungan detik!)
+          if ssh $SSH_OPTS root@"$VPS_HOST" "command -v rsync >/dev/null 2>&1"; then
+            echo "Menggunakan rsync delta sync untuk backend..."
+            rsync -az --delay-updates -e "ssh $SSH_OPTS" \
+              --exclude='.env' \
+              --exclude='storage/' \
+              --exclude='public/storage' \
+              --exclude='tests/' \
+              --exclude='node_modules/' \
+              backend/ root@"$VPS_HOST":"$TARGET_DIR/backend/"
+          else
+            echo "Rsync tidak tersedia, menggunakan compressed tar stream (tanpa folder frontend/tests/logs)..."
+            tar -czf - \
+              --exclude='backend/tests' \
+              --exclude='backend/node_modules' \
+              --exclude='backend/storage/logs/*' \
+              --exclude='backend/.env' \
+              backend \
+              | ssh $SSH_OPTS root@"$VPS_HOST" "tar -xzf - -C $TARGET_DIR"
+          fi
+
+      - name: ♻️ Setup & Clear Cache di Server
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -65,13 +89,7 @@ jobs:
           key: ${{ secrets.VPS_SSH_KEY }}
           port: 22
           script: |
-            cd /home/staialmannan/higopondok.id
-
-            # Ekstrak file
-            tar -xzf release.tar.gz
-            rm release.tar.gz
-
-            cd backend
+            cd /home/staialmannan/higopondok.id/backend
 
             # Konfigurasi .env awal jika belum ada
             if [ ! -f .env ]; then
