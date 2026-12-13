@@ -424,7 +424,7 @@ export default function TugasKurir() {
   };
 
   // #1 Checklist "Sudah Dibeli / Masuk Tas" per item di Rekap Per Toko (simpan di localStorage per tanggal)
-  const bagStorageKey = `higo_kurir_bag_checked_${selectedDate || 'all'}`;
+  const bagStorageKey = `higo_kurir_bag_checked_${filterMode === 'day' ? filterDate : `${filterMode}_${filterYear}_${filterMonth}`}`;
   const [bagChecked, setBagChecked] = useState({});
 
   useEffect(() => {
@@ -470,7 +470,7 @@ export default function TugasKurir() {
   const buildCanteenKitchenText = (canteen) => {
     const lines = [
       `*DAFTAR BELANJA TOKO: ${canteen.canteenName.toUpperCase()}*`,
-      `Tanggal: ${selectedDate || 'Semua'} • ${canteen.orders.length} Order • Total Modal: Rp ${formatRupiah(canteen.totalCost)}`,
+      `Tanggal: ${filterMode === 'day' ? filterDate : filterMode.toUpperCase()} • ${canteen.orders.length} Order • Total Modal: Rp ${formatRupiah(canteen.totalCost)}`,
       `--------------------------------`,
     ];
     (canteen.itemRecapList || []).forEach((item) => {
@@ -519,7 +519,7 @@ export default function TugasKurir() {
       </head><body>
       <h3>REKAP BELANJA: ${canteen.canteenName}</h3>
       <div style="font-size:11px;color:#444;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:8px;">
-        Tgl: ${selectedDate || '-'} | ${canteen.orders.length} Order | Modal: <strong>Rp ${formatRupiah(canteen.totalCost)}</strong>
+        Tgl: ${filterMode === 'day' ? filterDate : filterMode.toUpperCase()} | ${canteen.orders.length} Order | Modal: <strong>Rp ${formatRupiah(canteen.totalCost)}</strong>
       </div>
       ${itemsHtml}
       <script>window.onload=function(){window.print();}</script></body></html>`);

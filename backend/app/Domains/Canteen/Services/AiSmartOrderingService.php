@@ -160,11 +160,31 @@ class AiSmartOrderingService
             ->get();
 
         $userLocation = $user ? ($user->santri_room ?: ($user->delivery_location ?: 'Kamar Santri')) : 'Kamar Santri';
+        $userName = $user ? ($user->name ?: ($user->santri_name ?: 'Santri')) : 'Santri';
 
         // 0. Deteksi apakah santri/wali bertanya tentang status pesanan terkini (sudah diterima / sampai mana / kenapa belum sampai)
-        $isCheckOrderIntent = preg_match('/(?:cek\s*(?:status\s*)?pesanan|status\s*pesanan|bagaimana\s*pesanan|pesanan\s*(?:saya|saat\s*ini|sampai\s*mana)|apakah\s*(?:sudah\s*)?(?:diterima|sampai|diantar)|sudah\s*(?:sampai|diterima|diantar)\s*(?:belum|santri)?|makanan\s*(?:saya\s*)?(?:sampai\s*mana|sudah\s*sampai)|lacak\s*pesanan|kenapa\s*(?:belum|blm)\s*(?:sampai|dikirim|diantar|selesai)|kapan\s*(?:dikirim|diantar|sampai)|(?:kok|padahal)\s*(?:belum|blm)\s*(?:sampai|dikirim|diantar)|(?:mana\s*ya|kok\s*belum|kok\s*blm))/i', $normalizedMessage);
+        $isCheckOrderIntent = preg_match('/(?:cek\s*(?:status\s*)?pesanan|status\s*pesanan|bagaimana\s*pesanan|pesanan\s*(?:saya|saat\s*ini|sampai\s*mana)|apakah\s*(?:sudah\s*)?(?:diterima|sampai|diantar)|sudah\s*(?:sampai|diterima|diantar)\s*(?:belum|santri)?|makanan\s*(?:saya\s*)?(?:sampai\s*mana|sudah\s*sampai)|lacak\s*pesanan|kenapa\s*(?:belum|blm|tidak|gak|ga|nggak)\s*(?:segera\s*)?(?:sampai|dikirim|diantar|selesai)|kapan\s*(?:dikirim|diantar|sampai)|(?:kok|padahal)\s*(?:belum|blm|gak|ga|nggak|tidak)\s*(?:sampai|nyampe|nyampek|dikirim|diantar)|order.*?(?:gak|ga|nggak|belum)\s*(?:nyampe|nyampek|sampai)|(?:mana\s*ya|kok\s*belum|kok\s*blm))/i', $normalizedMessage);
         if ($isCheckOrderIntent) {
             return $this->checkRecentOrderStatus($user, $normalizedMessage);
+        }
+
+        // 0a. Deteksi keluhan / permintaan kontak Admin & Pengelola langsung
+        if (preg_match('/(?:admin(?:ya|nya)?\s*(?:dari\s*tadi\s*|td\s*)?(?:belum|blm|susah|tidak|gak|ga)\s*bisa\s*di\s*hubungi|butuh\s*bantuan|kontak\s*(?:pengelola|admin|toko)|chat\s*admin)/i', $normalizedMessage)) {
+            return [
+                'reply_text' => "Mohon maaf atas ketidaknyamanannya, Kak {$userName}. 🙏 Untuk kendala pengiriman, salah upload bukti bayar, atau bantuan cepat lainnya, silakan langsung klik tombol **Chat WhatsApp Admin** di bawah agar segera ditangani oleh tim pengelola HiGO Pondok.",
+                'intent' => 'help_admin',
+                'is_order_ready' => false,
+                'needs_admin_contact' => true,
+                'engine_used' => 'local_nlp_guide',
+                'normalized_message' => $normalizedMessage,
+                'quick_replies' => [
+                    '📦 Cek status pesanan saya',
+                    '💳 Cara bayar & upload bukti transfer',
+                    '📖 Bagaimana cara pesan / pakai aplikasi ini?',
+                ],
+                'canteens' => [],
+                'summary' => ['subtotal' => 0, 'items_subtotal' => 0, 'delivery_fee' => 3000, 'admin_fee' => 2000, 'grand_total' => 5000],
+            ];
         }
 
         // 0b. Deteksi apakah pengguna bertanya PANDUAN / TUTORIAL CARA MENGGUNAKAN APLIKASI
@@ -181,7 +201,7 @@ class AiSmartOrderingService
         $result = null;
         $engineUsed = 'local_nlp';
         if (!empty($apiKey) && !\Illuminate\Support\Facades\Cache::get('gemini_api_rate_limited')) {
-            $aiResult = $this->callGemini($normalizedMessage, $products, $userLocation, $history);
+            $aiResult = $this->callGemini($normalizedMessage, $products, $userLocation, $history, $userName);
             if (!empty($aiResult) && is_array($aiResult)) {
                 $formattedAi = $this->formatResult($aiResult, $userLocation, $normalizedMessage);
                 // Jika Gemini menolak karena menu tidak ada di katalog padahal user berniat memesan menu/barang spesifik,
@@ -638,9 +658,9 @@ class AiSmartOrderingService
         }
 
         // =========================================================================
-        // KATEGORI 5: CARA PEMBAYARAN, QRIS, REKENING & UPLOAD BUKTI TRANSFER
+        // KATEGORI 5: CARA PEMBAYARAN, QRIS, SALDO HIGO WALLET & UPLOAD BUKTI TRANSFER
         // =========================================================================
-        if (preg_match('/(?:cara\s*bayar|pembayaran|transfer\s*kemana|bayar\s*pakai\s*apa|qris|rekening|upload\s*bukti|unggah\s*bukti|bukti\s*bayar|bukti\s*transfer|konfirmasi\s*pembayaran)/i', $lower)) {
+        if (preg_match('/(?:cara\s*bayar|pembayaran|transfer\s*kemana|bayar\s*pakai\s*apa|qris|rekening|upload\s*bukti|unggah\s*bukti|bukti\s*bayar|bukti\s*transfer|konfirmasi\s*pembayaran|isi\s*saldo|top\s*up|cek\s*saldo|higopay|higo\s*wallet)/i', $lower)) {
             $reply = "💳 **Panduan Cara Pembayaran & Upload Bukti Transfer**:\n\n"
                 . "1️⃣ **Buka Halaman Pembayaran / Riwayat**:\n"
                 . "• Setelah klik *Checkout* (dari Keranjang) atau *Konfirmasi Pesanan* (dari Chat AI), Kakak otomatis diarahkan ke halaman **Riwayat / Pembayaran**.\n\n"
@@ -941,7 +961,7 @@ class AiSmartOrderingService
     /**
      * Panggil Google Gemini API dengan System Catalog Prompt & Riwayat Chat Interaktif
      */
-    protected function callGemini(string $message, $products, string $userLocation, array $history = []): ?array
+    protected function callGemini(string $message, $products, string $userLocation, array $history = [], string $userName = 'Santri'): ?array
     {
         $catalogLines = [];
         foreach ($products->take(300) as $p) {
@@ -986,6 +1006,11 @@ class AiSmartOrderingService
 
         $prompt = "Kamu adalah 'Asisten Belanja AI Higo', asisten kasir dan kurir pribadi santri di aplikasi Higo Pondok Pesantren Al-Mannan.\n"
             . "Gayamu ramah, santun islami khas santri pesantren, cekatan, dan sangat interaktif layaknya mengobrol di WhatsApp.\n\n"
+            . "Nama lengkap pengguna yang sedang chat: {$userName} (Panggil dengan nama ini, JANGAN mengarang nama lain!).\n"
+            . "FAKTA RESMI OPERASIONAL PONDOK (WAJIB DIPATUHI, JANGAN MENGARANG):\n"
+            . "- Jam Operasional Toko Reguler: 07:00 – 17:00 WIB (Pesanan Khusus / Titip Beli bisa diajukan 24 jam).\n"
+            . "- Jam Antar Kurir: Kurir bergerak setelah Maghrib, pesanan tiba di asrama sekitar pukul 20:00 – 21:00 WIB.\n"
+            . "- Metode Pembayaran: HANYA melalui QRIS Pondok, Transfer Bank, atau Saldo Dompet Higo (Top Up) + unggah bukti bayar di aplikasi. DILARANG KERAS menyebut atau menjanjikan pembayaran COD tunai ke kurir!\n\n"
             . "Daftar Menu & Produk yang sedang tersedia di Toko/Kantin saat ini:\n"
             . "{$catalogStr}\n\n"
             . "Lokasi kamar bawaan santri: {$userLocation}\n\n"
@@ -1596,7 +1621,7 @@ class AiSmartOrderingService
 
         // B0. DETEKSI PESANAN KHUSUS (TITIP BELI) ATAU PEMESANAN MENU SPESIFIK YANG TIDAK ADA DI KATALOG -> MASUK KANTIN BAROKAH PUSAT
         if (empty($matchedCanteens)) {
-            $isQuestionOrExploreOnly = preg_match('/(?:apa\s*(?:ada|aja)|ada\s*apa|menu\s*apa|jual\s*apa|pilihan|list|daftar|rekomendasi|saran|bingung|berapa|harga|toko\s*apa|kantin\s*apa|buka\s*jam|\?)/i', $lower);
+            $isQuestionOrExploreOnly = preg_match('/(?:apa\s*(?:ada|aja)|ada\s*apa|menu\s*apa|jual\s*apa|pilihan|list|daftar|rekomendasi|saran|bingung|berapa|harga|toko\s*apa|kantin\s*apa|buka\s*jam|tutup\s*jam|masih\s*bisa|sudah\s*tutup|gimana|bagaimana|kenapa|kok\s*(?:gak|ga|belum)|belum\s*(?:diantar|dikirim|sampai|nyampe|nyampek)|saldo|qris|admin|\?)/i', $lower);
             $hasOrderTrigger = preg_match('/\b(?:pesan|pesen|pesankan|beli|belikan|beliin|order|mau|ingin|pengen|minta|tolong|titip|nitip|khusus)\b/i', $lower)
                 || preg_match('/\b\d+\s*(?:porsi|bungkus|pcs|buah|cup|gelas|mangkok|mangkuk|botol|saset|sachet|strip|kotak|pack)\b/i', $lower);
 
@@ -1622,7 +1647,7 @@ class AiSmartOrderingService
                 && strlen($corePhrase) >= 3
                 && !in_array($corePhrase, $genericCatalogCategories, true);
 
-            if ($isTitipBeliIntent || $isUnmatchedMenuOrder) {
+            if (($isTitipBeliIntent && !$isQuestionOrExploreOnly) || $isUnmatchedMenuOrder) {
                 $barokahCanteen = $this->getBarokahCanteen();
                 $cId = $barokahCanteen ? $barokahCanteen->id : 173;
                 $cName = $barokahCanteen ? $barokahCanteen->name : 'Kantin Barokah Pusat';
