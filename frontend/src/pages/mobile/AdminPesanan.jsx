@@ -2339,7 +2339,7 @@ export default function AdminPesanan() {
                                         className="h-6.5 px-2 bg-green-700 hover:bg-green-800 active:scale-95 text-white rounded-none text-[10px] font-bold transition-all flex items-center gap-1 shadow-2xs shrink-0 cursor-pointer disabled:opacity-50"
                                         title="Unggah foto bukti pengantaran pesanan khusus"
                                       >
-                                        <Upload className="w-2.5 h-2.5" />
+                                        <UploadCloud className="w-2.5 h-2.5" />
                                         <span>+ Bukti Antar</span>
                                       </button>
                                     )}

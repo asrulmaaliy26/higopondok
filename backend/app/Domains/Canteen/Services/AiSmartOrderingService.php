@@ -163,7 +163,7 @@ class AiSmartOrderingService
         $userName = $user ? ($user->name ?: ($user->santri_name ?: 'Santri')) : 'Santri';
 
         // 0. Deteksi apakah santri/wali bertanya tentang status pesanan terkini (sudah diterima / sampai mana / kenapa belum sampai)
-        $isCheckOrderIntent = preg_match('/(?:cek\s*(?:status\s*)?pesanan|status\s*pesanan|bagaimana\s*pesanan|pesanan\s*(?:saya|saat\s*ini|sampai\s*mana)|apakah\s*(?:sudah\s*)?(?:diterima|sampai|diantar)|sudah\s*(?:sampai|diterima|diantar)\s*(?:belum|santri)?|makanan\s*(?:saya\s*)?(?:sampai\s*mana|sudah\s*sampai)|lacak\s*pesanan|kenapa\s*(?:belum|blm|tidak|gak|ga|nggak)\s*(?:segera\s*)?(?:sampai|dikirim|diantar|selesai)|kapan\s*(?:dikirim|diantar|sampai)|(?:kok|padahal)\s*(?:belum|blm|gak|ga|nggak|tidak)\s*(?:sampai|nyampe|nyampek|dikirim|diantar)|order.*?(?:gak|ga|nggak|belum)\s*(?:nyampe|nyampek|sampai)|(?:mana\s*ya|kok\s*belum|kok\s*blm))/i', $normalizedMessage);
+        $isCheckOrderIntent = preg_match('/(?:cek\s*(?:status\s*)?pesanan|status\s*pesanan|bagaimana\s*pesanan|pesanan\s*(?:saya|saat\s*ini|sampai\s*mana)|apakah\s*(?:sudah\s*)?(?:diterima|sampai|diantar)|sudah\s*(?:sampai|diterima|diantar)\s*(?:belum|santri)?|makanan\s*(?:saya\s*)?(?:sampai\s*mana|sudah\s*sampai)|lacak\s*pesanan|kenapa\s*(?:belum|blm|tidak|gak|ga|nggak)\s*(?:segera\s*)?(?:sampai|dikirim|diantar|selesai)|kapan\s*(?:dikirim|diantar|sampai)|(?:kok|padahal)\s*(?:belum|blm|gak|ga|nggak|tidak)\s*(?:sampai|nyampe|nyampek|dikirim|diantar)|order.*?(?:gak|ga|nggak|belum)\s*(?:nyampe|nyampek|sampai)|(?:(?:pesanan|order|kurir)(?:nya)?\s*mana\s*ya|kok\s*belum|kok\s*blm))/i', $normalizedMessage);
         if ($isCheckOrderIntent) {
             return $this->checkRecentOrderStatus($user, $normalizedMessage);
         }
@@ -487,8 +487,9 @@ class AiSmartOrderingService
 
         // Deteksi khusus kalimat pendek seperti "mau pesen gimana", "mau beli gimana", "pesennya gimana", "cara pesan"
         $isDirectHowToOrder = preg_match('/(?:mau|ingin|pengen)?\s*(?:pesan|pesen|beli|order|belanja|pakai|menggunakan)(?:nya)?\s*(?:gimana|bagaimana|gmn|bgmn|lewat\s*mana|di\s*mana)/i', $lower);
+        $isQrisOrPayAsk = preg_match('/\b(?:qris|barcode|kode\s*bayar|kode\s*pembayaran)\b/i', $lower);
 
-        if (!$hasHowToWord && !$isDirectHowToOrder) {
+        if (!$hasHowToWord && !$isDirectHowToOrder && !$isQrisOrPayAsk) {
             return null;
         }
 
@@ -648,6 +649,8 @@ class AiSmartOrderingService
 
             return array_merge($baseResponse, [
                 'reply_text' => $reply,
+                'show_qris' => true,
+                'qris_image' => '/QRISkantinalhidayah.jpeg',
                 'quick_replies' => [
                     "Pesan 2 porsi Nasi Rawon dan 1 Roti Tawar",
                     "Tolong titip belikan Paracetamol 1 strip dan Tolak Angin 2 sachet",
@@ -660,7 +663,7 @@ class AiSmartOrderingService
         // =========================================================================
         // KATEGORI 5: CARA PEMBAYARAN, QRIS, SALDO HIGO WALLET & UPLOAD BUKTI TRANSFER
         // =========================================================================
-        if (preg_match('/(?:cara\s*bayar|pembayaran|transfer\s*kemana|bayar\s*pakai\s*apa|qris|rekening|upload\s*bukti|unggah\s*bukti|bukti\s*bayar|bukti\s*transfer|konfirmasi\s*pembayaran|isi\s*saldo|top\s*up|cek\s*saldo|higopay|higo\s*wallet)/i', $lower)) {
+        if (preg_match('/(?:cara\s*bayar|pembayaran|transfer\s*kemana|bayar\s*pakai\s*apa|qris|barcode|kode\s*bayar|kode\s*pembayaran|rekening|upload\s*bukti|unggah\s*bukti|bukti\s*bayar|bukti\s*transfer|konfirmasi\s*pembayaran|isi\s*saldo|top\s*up|cek\s*saldo|higopay|higo\s*wallet)/i', $lower)) {
             $reply = "💳 **Panduan Cara Pembayaran & Upload Bukti Transfer**:\n\n"
                 . "1️⃣ **Buka Halaman Pembayaran / Riwayat**:\n"
                 . "• Setelah klik *Checkout* (dari Keranjang) atau *Konfirmasi Pesanan* (dari Chat AI), Kakak otomatis diarahkan ke halaman **Riwayat / Pembayaran**.\n\n"
@@ -675,6 +678,8 @@ class AiSmartOrderingService
 
             return array_merge($baseResponse, [
                 'reply_text' => $reply,
+                'show_qris' => true,
+                'qris_image' => '/QRISkantinalhidayah.jpeg',
                 'quick_replies' => [
                     "📦 Cek status pesanan saya",
                     "🕒 Jadwal pengantaran kurir & ambil pesanan",
@@ -697,6 +702,8 @@ class AiSmartOrderingService
 
             return array_merge($baseResponse, [
                 'reply_text' => $reply,
+                'show_qris' => true,
+                'qris_image' => '/QRISkantinalhidayah.jpeg',
                 'quick_replies' => [
                     "📦 Cek status pesanan saya",
                     "📖 Cara pesan makanan (Pemula)",
@@ -717,6 +724,8 @@ class AiSmartOrderingService
 
             return array_merge($baseResponse, [
                 'reply_text' => $reply,
+                'show_qris' => true,
+                'qris_image' => '/QRISkantinalhidayah.jpeg',
                 'quick_replies' => [
                     "📖 Cara pesan makanan (Pemula)",
                     "🏪 Cara pesan lebih dari 1 toko",

@@ -48,16 +48,34 @@ class ProcessPaymentProofAiJob implements ShouldQueue
             return;
         }
 
-        $orders = Order::whereIn('id', $this->orderIds)->get();
+        $orders = Order::whereIn('id', $this->orderIds)
+            ->where('status', '!=', 'cancelled')
+            ->get()
+            ->filter(function ($order) {
+                $currentProofs = is_array($order->proof_of_payment) ? $order->proof_of_payment : [];
+                return count(array_intersect($currentProofs, $this->uploadedPaths)) > 0;
+            })
+            ->values();
+
         if ($orders->isEmpty()) {
+            Log::info("[ProcessPaymentProofAiJob] Dibatalkan: bukti bayar untuk pesanan #" . implode(', #', $this->orderIds) . " sudah dihapus atau pesanan dibatalkan.");
+            return;
+        }
+
+        $activeUploadedPaths = array_values(array_intersect(
+            $this->uploadedPaths,
+            $orders->flatMap(fn($o) => is_array($o->proof_of_payment) ? $o->proof_of_payment : [])->unique()->toArray()
+        ));
+
+        if (empty($activeUploadedPaths)) {
             return;
         }
 
         try {
             Log::info("[ProcessPaymentProofAiJob] Memulai verifikasi AI di latar belakang untuk pesanan #" . implode(', #', $this->orderIds));
 
-            // Jalankan verifikasi AI Gemini terhadap bukti pembayaran
-            $aiResult = $scanner->verifyAndApplyPayment($orders, $this->uploadedPaths);
+            // Jalankan verifikasi AI Gemini terhadap bukti pembayaran yang masih aktif
+            $aiResult = $scanner->verifyAndApplyPayment($orders, $activeUploadedPaths);
 
             // Selalu sinkronkan berkas bukti pembayaran ke Google Drive setelah selesai diperiksa AI
             // (baik lolos, kurang bayar, maupun ditolak) agar seluruh berkas terpusat di Google Drive

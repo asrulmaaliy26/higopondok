@@ -1640,6 +1640,109 @@ class OrderController extends Controller
         return response()->json(['message' => 'Foto berhasil dihapus', 'order' => $order->load(['canteen', 'user', 'items.product', 'courier'])]);
     }
 
+    /**
+     * For User (Wali/Santri): Hapus bukti transfer yang salah unggah selama pesanan belum lunas & toko masih buka
+     */
+    public function deleteUserPaymentProof(Request $request, $id)
+    {
+        $request->validate([
+            'path' => 'nullable|string',
+            'clear_all' => 'nullable|boolean',
+        ]);
+
+        $user = $request->user();
+        $isAdmin = $user->hasRole('admin') || $user->hasRole('super_admin');
+
+        $result = DB::transaction(function () use ($request, $id, $user, $isAdmin) {
+            $query = Order::with('canteen')->lockForUpdate();
+            if (!$isAdmin) {
+                $query->where('user_id', $user->id);
+            }
+            $order = $query->findOrFail($id);
+
+            if ($order->status === 'cancelled' && !$isAdmin) {
+                abort(422, 'Tidak dapat menghapus bukti pembayaran karena pesanan sudah dibatalkan.');
+            }
+
+            if ($order->payment_status === 'paid' && !$isAdmin) {
+                abort(422, 'Bukti pembayaran tidak dapat dihapus karena pesanan sudah diverifikasi Lunas.');
+            }
+
+            if (!$isAdmin) {
+                $ordersToCheck = !empty($order->checkout_id)
+                    ? Order::with('canteen')->where('checkout_id', $order->checkout_id)->get()
+                    : collect([$order]);
+
+                foreach ($ordersToCheck as $ord) {
+                    if ($ord->canteen && !$ord->canteen->is_open) {
+                        $openTime = $ord->canteen->open_time ? substr($ord->canteen->open_time, 0, 5) : '07:00';
+                        $closeTime = $ord->canteen->close_time ? substr($ord->canteen->close_time, 0, 5) : '17:00';
+                        abort(422, "Toko '{$ord->canteen->name}' sedang tutup. Penghapusan / unggah ulang bukti hanya bisa dilakukan saat toko buka ({$openTime} - {$closeTime} WIB).");
+                    }
+                }
+            }
+
+            $currentArray = is_array($order->proof_of_payment) ? $order->proof_of_payment : [];
+            $clearAll = filter_var($request->input('clear_all', false), FILTER_VALIDATE_BOOLEAN);
+            $targetPath = $request->input('path');
+
+            if ($clearAll || !$targetPath) {
+                $removedPaths = $currentArray;
+                $filtered = [];
+            } else {
+                $removedPaths = array_values(array_filter($currentArray, fn($p) => $p === $targetPath));
+                $filtered = array_values(array_filter($currentArray, fn($p) => $p !== $targetPath));
+            }
+
+            $newProofs = count($filtered) > 0 ? $filtered : null;
+            $newPaymentStatus = count($filtered) > 0 ? $order->payment_status : 'unpaid';
+
+            if (!empty($order->checkout_id)) {
+                $linkedOrders = Order::where('checkout_id', $order->checkout_id)->lockForUpdate()->get();
+                foreach ($linkedOrders as $linked) {
+                    $linked->proof_of_payment = $newProofs;
+                    if (count($filtered) === 0 && $linked->payment_status !== 'paid') {
+                        $linked->payment_status = 'unpaid';
+                    }
+                    $linked->save();
+                }
+            } else {
+                $order->proof_of_payment = $newProofs;
+                if (count($filtered) === 0 && $order->payment_status !== 'paid') {
+                    $order->payment_status = 'unpaid';
+                }
+                $order->save();
+            }
+
+            return [
+                'order' => $order->fresh()->load(['canteen', 'user', 'items.product', 'courier']),
+                'removed_paths' => $removedPaths,
+            ];
+        });
+
+        foreach ($result['removed_paths'] as $removedPath) {
+            try {
+                if (str_contains($removedPath, 'drive.google.com') && preg_match('/id=([a-zA-Z0-9_-]+)/', $removedPath, $m)) {
+                    \Illuminate\Support\Facades\Storage::disk('google')->delete($m[1]);
+                } elseif (config('filesystems.default') === 'google') {
+                    \Illuminate\Support\Facades\Storage::disk('google')->delete($removedPath);
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning("[deleteUserPaymentProof] Drive delete fallback: " . $e->getMessage());
+            }
+
+            $cleanLocalPath = ltrim(str_replace(['/storage/', 'storage/'], '', $removedPath), '/');
+            if ($cleanLocalPath !== '') {
+                \Illuminate\Support\Facades\Storage::disk('public')->delete($cleanLocalPath);
+            }
+        }
+
+        return response()->json([
+            'message' => 'Bukti transfer dihapus. Silakan unggah ulang bukti yang benar.',
+            'order' => $result['order'],
+        ]);
+    }
+
     // For Courier: Mark order as completed
     public function completeOrder(Request $request, $id)
     {
@@ -1843,16 +1946,6 @@ class OrderController extends Controller
             
             if ($order->status !== 'pending') {
                 return response()->json(['message' => 'Pesanan tidak bisa dibatalkan karena sudah diproses'], 400);
-            }
-
-            // Cegah pembatalan jika toko sedang tutup / di luar jam operasional buka
-            $canteen = $order->canteen;
-            if ($canteen && !$canteen->is_open) {
-                $openTime = $canteen->open_time ? substr($canteen->open_time, 0, 5) : '07:00';
-                $closeTime = $canteen->close_time ? substr($canteen->close_time, 0, 5) : '17:00';
-                return response()->json([
-                    'message' => "Toko '{$canteen->name}' saat ini sedang tutup. Anda tidak dapat membatalkan pesanan di luar jam buka toko ({$openTime} - {$closeTime} WIB)."
-                ], 422);
             }
 
             $order->status = 'cancelled';

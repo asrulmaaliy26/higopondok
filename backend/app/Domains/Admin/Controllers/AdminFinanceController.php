@@ -201,16 +201,16 @@ class AdminFinanceController extends Controller
             $cDate = \Carbon\Carbon::parse($pDate, 'Asia/Jakarta');
             $cDate->locale('id');
 
-            $orderCount = (int) ($dItem['order_count'] ?? 0);
-            $totalProducts = (float) ($dItem['total_products'] ?? 0);
-            $totalHpp = (float) ($dItem['total_hpp'] ?? 0);
-            $totalProfit = (float) ($dItem['total_profit'] ?? 0); // Laba Toko
+            $dayOrderCount = (int) ($dItem['order_count'] ?? 0);
+            $dayTotalProducts = (float) ($dItem['total_products'] ?? 0);
+            $dayTotalHpp = (float) ($dItem['total_hpp'] ?? 0);
+            $dayTotalProfit = (float) ($dItem['total_profit'] ?? 0); // Laba Toko
 
             // Pembagian Laba Toko: 70% Asrul, 15% Anma, 5% Qori, 10% Satpam
-            $shareAsrul = round($totalProfit * 0.70);
-            $shareAnma = round($totalProfit * 0.15);
-            $shareQori = round($totalProfit * 0.05);
-            $shareSatpam = round($totalProfit * 0.10);
+            $shareAsrul = round($dayTotalProfit * 0.70);
+            $shareAnma = round($dayTotalProfit * 0.15);
+            $shareQori = round($dayTotalProfit * 0.05);
+            $shareSatpam = round($dayTotalProfit * 0.10);
 
             // Kurir
             $c1Data = $dItem['courier_1'] ?? [
@@ -243,7 +243,7 @@ class AdminFinanceController extends Controller
             $adminNetBalance = $adminNetIncome - $dayExpenses; // Laba admin setelah pengeluaran higo
 
             // Akumulasi periode
-            $payrollTotalProfit += $totalProfit;
+            $payrollTotalProfit += $dayTotalProfit;
             $payrollTotalAsrul += $shareAsrul;
             $payrollTotalAnma += $shareAnma;
             $payrollTotalQori += $shareQori;
@@ -279,10 +279,10 @@ class AdminFinanceController extends Controller
                 'date' => $pDate,
                 'date_formatted' => $cDate->translatedFormat('d M Y'),
                 'day_name' => $cDate->translatedFormat('l'),
-                'order_count' => $orderCount,
-                'total_products' => $totalProducts,
-                'total_hpp' => $totalHpp,
-                'total_profit' => $totalProfit,
+                'order_count' => $dayOrderCount,
+                'total_products' => $dayTotalProducts,
+                'total_hpp' => $dayTotalHpp,
+                'total_profit' => $dayTotalProfit,
                 'sharing' => [
                     'asrul' => [
                         'name' => 'Asrul',

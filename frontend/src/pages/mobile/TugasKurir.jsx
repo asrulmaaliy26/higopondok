@@ -175,21 +175,41 @@ export const normalizeCategory = (category, productName = '') => {
 export const splitVariantAndNote = (str = '') => {
   if (!str) return { baseLabel: 'Standar / Original', customNote: null };
   const cleaned = str.trim();
-  const match = cleaned.match(/^\[(.*?)\]\s*(?:•\s*(.*))?$/);
-  if (match) {
-    const varPart = match[1].trim();
-    const notePart = (match[2] || '').trim();
-    if (notePart) {
-      const vNorm = varPart.toLowerCase().replace(/[\s_-]+/g, '');
-      const nNorm = notePart.toLowerCase().replace(/[\s_-]+/g, '').replace(/^level/i, 'lv');
-      if (vNorm === nNorm || vNorm.includes(nNorm) || nNorm.includes(vNorm)) {
-        return { baseLabel: `[${varPart}]`, customNote: null };
-      }
-      return { baseLabel: `[${varPart}]`, customNote: notePart };
-    }
-    return { baseLabel: `[${varPart}]`, customNote: null };
+  if (!cleaned) return { baseLabel: 'Standar / Original', customNote: null };
+
+  // Ekstrak seluruh tag varian di dalam kurung siku [...] (bisa 1 atau lebih, misal [Lv 1] • [Jumbo])
+  const bracketMatches = [...cleaned.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1].trim()).filter(Boolean);
+  const leftoverText = cleaned
+    .replace(/\[[^\]]+\]/g, ' ')
+    .split('•')
+    .map((s) => s.replace(/^[\s\-•]+|[\s\-•]+$/g, '').trim())
+    .filter(Boolean);
+
+  if (bracketMatches.length > 0) {
+    const baseLabel = bracketMatches.map((t) => `[${t}]`).join(' • ');
+    const bracketNorms = bracketMatches.map((t) =>
+      t.toLowerCase().replace(/[\s_-]+/g, '').replace(/^level/i, 'lv')
+    );
+
+    const extraNotes = leftoverText.filter((part) => {
+      const nNorm = part.toLowerCase().replace(/[\s_-]+/g, '').replace(/^level/i, 'lv');
+      return !bracketNorms.some((vNorm) => vNorm === nNorm || vNorm.includes(nNorm) || nNorm.includes(vNorm));
+    });
+
+    const uniqueNotes = Array.from(new Set(extraNotes));
+    return {
+      baseLabel,
+      customNote: uniqueNotes.length > 0 ? uniqueNotes.join(' • ') : null,
+    };
   }
-  return { baseLabel: cleaned, customNote: null };
+
+  // Jika tidak ada kurung siku [...] tapi ada catatan bebas (misal: "tidak pedas", "tanpa sayur")
+  const lowerClean = cleaned.toLowerCase();
+  if (lowerClean === 'standar / original' || lowerClean === 'standar' || lowerClean === 'original') {
+    return { baseLabel: 'Standar / Original', customNote: null };
+  }
+
+  return { baseLabel: 'Standar / Original', customNote: cleaned };
 };
 
 // Helper Normalisasi Label Varian (Cegah duplikasi seperti "[Lv 0] • LV 0" menjadi "[Lv 0]")
@@ -478,7 +498,7 @@ export default function TugasKurir() {
       (item.variantsList || []).forEach((v) => {
         lines.push(`   - ${v.label}: ${v.quantity}x`);
         (v.customNotesList || []).forEach((cn) => {
-          lines.push(`     ⚠️ ${cn.qty}x a.n. ${cn.buyerName}: "${cn.note}"`);
+          lines.push(`     ⚠️ ${cn.qty}x: "${cn.note}"`);
         });
       });
     });
@@ -496,34 +516,20 @@ export default function TugasKurir() {
   };
 
   const handlePrintCanteenKitchenList = (canteen) => {
-    const win = window.open('', '_blank', 'width=420,height=680');
-    if (!win) {
-      toast.error('Izinkan pop-up browser untuk mencetak rekap dapur.');
-      return;
-    }
-    const itemsHtml = (canteen.itemRecapList || []).map((item) => {
-      const variantsHtml = (item.variantsList || []).map((v) => {
-        const notesHtml = (v.customNotesList || []).map((cn) =>
-          `<div style="margin-left:12px;color:#b45309;font-size:11px;font-weight:bold;">⚠️ ${cn.qty}x (${cn.buyerName}): "${cn.note}"</div>`
-        ).join('');
-        return `<div style="margin-left:10px;font-size:12px;">- ${v.label}: <strong>${v.quantity}x</strong>${notesHtml}</div>`;
-      }).join('');
-      return `
-        <div style="border-bottom:1px dashed #ccc;padding:6px 0;">
-          <div style="font-weight:bold;font-size:13px;">[ ] ${item.quantity}x ${item.name} <span style="font-size:10px;color:#555;">(${item.category})</span></div>
-          ${variantsHtml}
-        </div>`;
-    }).join('');
-    win.document.write(`<!DOCTYPE html><html><head><title>Rekap Dapur - ${canteen.canteenName}</title>
-      <style>body{font-family:monospace,sans-serif;padding:14px;color:#111;max-width:380px;margin:0 auto;}h3{margin:0 0 4px 0;}</style>
-      </head><body>
-      <h3>REKAP BELANJA: ${canteen.canteenName}</h3>
-      <div style="font-size:11px;color:#444;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:8px;">
-        Tgl: ${filterMode === 'day' ? filterDate : filterMode.toUpperCase()} | ${canteen.orders.length} Order | Modal: <strong>Rp ${formatRupiah(canteen.totalCost)}</strong>
-      </div>
-      ${itemsHtml}
-      <script>window.onload=function(){window.print();}</script></body></html>`);
-    win.document.close();
+    setReceiptModalConfig({
+      isOpen: true,
+      mode: 'kitchen',
+      order: null,
+      orders: [],
+      kitchenData: {
+        canteenName: canteen.canteenName,
+        dateLabel: filterMode === 'day' ? filterDate : filterMode.toUpperCase(),
+        orderCount: canteen.orders.length,
+        totalCost: canteen.totalCost,
+        itemRecapList: canteen.itemRecapList || [],
+      },
+      title: `Rekap Belanja ${canteen.canteenName} (${canteen.orders.length} Order)`,
+    });
   };
 
   const handlePrintSingleReceipt = (orderToPrint) => {
@@ -3347,7 +3353,7 @@ export default function TugasKurir() {
                                                   >
                                                     <span className="shrink-0 font-black">⚠️</span>
                                                     <span className="leading-snug">
-                                                      <strong className="font-mono">{cn.qty}x</strong> ({v.label}) a.n. <strong>{cn.buyerName}</strong>: <span className="italic font-semibold">"{cn.note}"</span>
+                                                      <strong className="font-mono">{cn.qty}x</strong> ({v.label}): <span className="italic font-semibold">"{cn.note}"</span>
                                                     </span>
                                                   </div>
                                                 ))
@@ -4445,6 +4451,7 @@ export default function TugasKurir() {
         mode={receiptModalConfig.mode}
         order={receiptModalConfig.order}
         orders={receiptModalConfig.orders}
+        kitchenData={receiptModalConfig.kitchenData}
         courierName={currentUser?.name || 'Petugas Kurir'}
         title={receiptModalConfig.title}
       />

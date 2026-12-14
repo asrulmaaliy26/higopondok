@@ -35,11 +35,14 @@ import {
   Maximize2,
   Users,
   ShoppingCart,
-  UserPlus
+  UserPlus,
+  QrCode,
+  Download
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../lib/axios';
 import { useAuthStore } from '../../store/authStore';
+import { useCartStore } from '../../store/cartStore';
 import { getWaUrl, buildDefaultGreetingWaText } from '../../lib/phoneUtils';
 
 /**
@@ -643,6 +646,7 @@ export default function PesanAiChat() {
 
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
+  const [showQrisModal, setShowQrisModal] = useState(false);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -736,6 +740,8 @@ export default function PesanAiChat() {
           orderConfirmed: false,
           tutorial_video: matchedVideo || null,
           all_tutorial_videos: data.all_tutorial_videos || TUTORIAL_VIDEOS,
+          show_qris: Boolean(data.show_qris),
+          qris_image: data.qris_image || '/QRISkantinalhidayah.jpeg',
         };
 
         return [...updatedPrev, aiReply];
@@ -970,6 +976,61 @@ export default function PesanAiChat() {
     setEditingVariantKey(null);
     setCustomVariantInput('');
     toast.success(`Varian diperbarui: ${formatted}`);
+  };
+
+  const handleMoveDraftToCart = (msgId, draft) => {
+    if (!draft || draft.is_custom || !Array.isArray(draft.canteens) || draft.canteens.length === 0) {
+      toast.error('Draf ini tidak dapat dipindahkan ke keranjang.');
+      return;
+    }
+
+    const addItem = useCartStore.getState().addItem;
+    let addedCount = 0;
+
+    draft.canteens.forEach((cDraft) => {
+      const matchedCanteen = canteensList.find((c) => Number(c.id) === Number(cDraft.canteen_id));
+      const canteenObj = matchedCanteen || {
+        id: cDraft.canteen_id,
+        name: cDraft.canteen_name || 'Kantin',
+        is_open: true,
+      };
+
+      (cDraft.items || []).forEach((item) => {
+        if (!item.product_id) return;
+        const matchedProduct = Array.isArray(canteenObj.products)
+          ? canteenObj.products.find((p) => Number(p.id) === Number(item.product_id))
+          : null;
+        const productObj = matchedProduct || {
+          id: item.product_id,
+          name: item.name || 'Produk',
+          price: Number(item.unit_price || item.price || 0),
+          canteen_id: canteenObj.id,
+        };
+
+        const variantLabels = item.variant_label ? [item.variant_label] : [];
+        const options = variantLabels.length > 0
+          ? {
+              variantKey: variantLabels.join('_').toLowerCase().replace(/[^a-z0-9]/g, '_'),
+              labels: variantLabels,
+              extraPrice: 0,
+            }
+          : null;
+
+        addItem(canteenObj, productObj, Number(item.quantity || 1), options, item.notes || '');
+        addedCount += 1;
+      });
+    });
+
+    if (addedCount === 0) {
+      toast.error('Tidak ada item katalog yang bisa dimasukkan ke keranjang.');
+      return;
+    }
+
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msgId ? { ...m, draftExpired: true } : m))
+    );
+    toast.success('Menu dimasukkan ke Keranjang! Silakan tambah menu toko lainnya.');
+    navigate({ to: '/dashboard/kantin' });
   };
 
   const handleSendMessage = (textToSend) => {
@@ -1335,6 +1396,55 @@ export default function PesanAiChat() {
                           <Headphones className="w-3 h-3 text-green-600" />
                           <span>Tanya Kurir / CS</span>
                         </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Kartu QRIS Resmi Pondok jika AI mendeteksi pertanyaan pembayaran / QRIS */}
+                  {msg.show_qris && (
+                    <div className="mt-2 p-2 bg-green-50/70 dark:bg-green-950/30 border border-green-400/70 dark:border-green-800 rounded-none flex items-stretch gap-2">
+                      <div
+                        onClick={() => setShowQrisModal(true)}
+                        className="shrink-0 bg-white border border-dashed border-green-500 p-1 rounded-none cursor-pointer flex flex-col items-center justify-center group"
+                        title="Klik untuk memperbesar QRIS"
+                      >
+                        <img
+                          src={msg.qris_image || '/QRISkantinalhidayah.jpeg'}
+                          alt="QRIS Kantin Al Hidayah"
+                          className="w-20 h-20 object-contain group-hover:scale-105 transition-transform rounded-none"
+                        />
+                        <span className="text-[9px] font-bold text-green-700 mt-0.5">
+                          🔍 Perbesar
+                        </span>
+                      </div>
+                      <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5">
+                        <div>
+                          <p className="text-[11px] font-black text-green-900 dark:text-green-200 flex items-center gap-1">
+                            <QrCode className="w-3.5 h-3.5 text-green-600 shrink-0" />
+                            <span className="truncate">QRIS Kantin Al Hidayah</span>
+                          </p>
+                          <p className="text-[10px] text-gray-600 dark:text-gray-300 leading-snug mt-0.5">
+                            Klik gambar untuk layar penuh, lalu unggah bukti bayar di menu <strong>Riwayat</strong>.
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1">
+                          <a
+                            href={msg.qris_image || '/QRISkantinalhidayah.jpeg'}
+                            download="QRIS_Kantin_Al_Hidayah.jpeg"
+                            className="py-1 px-2 bg-green-600 hover:bg-green-700 text-white text-[10px] font-bold rounded-none flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>Simpan</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => navigate({ to: '/pembayaran' })}
+                            className="py-1 px-2 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 text-green-700 dark:text-green-300 border border-green-400 dark:border-green-700 text-[10px] font-bold rounded-none flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Receipt className="w-3 h-3" />
+                            <span>Riwayat</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}
@@ -1758,12 +1868,13 @@ export default function PesanAiChat() {
                       🔄 Draf telah diperbarui oleh pesan terbaru
                     </div>
                   ) : (
-                    <button
-                      type="button"
-                      disabled={confirmMutation.isPending}
-                      onClick={() => confirmMutation.mutate({ messageId: msg.id, draftData: msg.draft })}
-                      className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white font-bold py-2.5 px-3 text-xs flex items-center justify-between transition-all cursor-pointer shadow-sm active:scale-[0.99]"
-                    >
+                    <>
+                      <button
+                        type="button"
+                        disabled={confirmMutation.isPending}
+                        onClick={() => confirmMutation.mutate({ messageId: msg.id, draftData: msg.draft })}
+                        className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white font-bold py-2.5 px-3 text-xs flex items-center justify-between transition-all cursor-pointer shadow-sm active:scale-[0.99]"
+                      >
                       {confirmMutation.isPending ? (
                         <div className="w-full flex items-center justify-center gap-1.5">
                           <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -1781,6 +1892,22 @@ export default function PesanAiChat() {
                         </>
                       )}
                     </button>
+                    {!msg.draft.is_custom ? (
+                      <button
+                        type="button"
+                        disabled={confirmMutation.isPending}
+                        onClick={() => handleMoveDraftToCart(msg.id, msg.draft)}
+                        className="w-full mt-1 bg-white dark:bg-gray-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-500 dark:border-emerald-700 font-bold py-1.5 px-2.5 text-[11px] flex items-center justify-center gap-1.5 rounded-none transition-colors cursor-pointer active:scale-[0.99]"
+                      >
+                        <ShoppingCart className="w-3.5 h-3.5" />
+                        <span>Masuk Keranjang &amp; Tambah Menu Lain</span>
+                      </button>
+                    ) : (
+                      <p className="mt-1 text-[10px] text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/60 px-2 py-1 leading-snug">
+                        ℹ️ Pesanan Khusus diproses terpisah di <strong>Kantin Barokah Pusat</strong> (tidak digabung dengan keranjang toko reguler).
+                      </p>
+                    )}
+                    </>
                   )}
                 </div>
               )}
@@ -2101,6 +2228,72 @@ export default function PesanAiChat() {
                 Tutup
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PRATINJAU QRIS FULL SCREEN */}
+      {showQrisModal && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/95 backdrop-blur-sm flex flex-col animate-in fade-in duration-150"
+          onClick={() => setShowQrisModal(false)}
+        >
+          <div
+            className="px-3.5 py-2.5 bg-green-700 text-white flex items-center justify-between border-b border-green-800 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <QrCode className="w-4 h-4 text-green-200 shrink-0" />
+              <div className="min-w-0">
+                <h3 className="text-xs font-black uppercase tracking-wider truncate">
+                  QRIS Kantin Al Hidayah
+                </h3>
+                <p className="text-[10px] text-green-100 truncate">
+                  NMID: ID1024343163456 • PPTQ Al-Mannan
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowQrisModal(false)}
+              className="w-8 h-8 flex items-center justify-center text-white/90 hover:text-white hover:bg-green-800 rounded-none transition-colors cursor-pointer shrink-0"
+              title="Tutup"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div
+            className="flex-1 flex flex-col items-center justify-center p-2 sm:p-4 gap-2 overflow-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-white p-2 sm:p-3 rounded-none shadow-2xl flex items-center justify-center max-w-full">
+              <img
+                src="/QRISkantinalhidayah.jpeg"
+                alt="QRIS Kantin Al Hidayah"
+                className="w-auto max-w-[92vw] max-h-[75vh] object-contain rounded-none select-none"
+              />
+            </div>
+            <p className="text-[10.5px] text-gray-300 text-center max-w-md leading-snug px-2">
+              Bisa di-scan dari <b>BCA, Mandiri, BRImo, BNI, DANA, GoPay, OVO, ShopeePay</b>, dan seluruh aplikasi m-banking/e-wallet lainnya.
+              <span className="block text-[9.5px] text-amber-300/90 mt-1">
+                💡 Jika tombol Simpan tidak otomatis mengunduh di HP/WhatsApp Anda, silakan <b>screenshot</b> layar ini.
+              </span>
+            </p>
+          </div>
+
+          <div
+            className="p-2.5 sm:p-3 bg-black/80 border-t border-gray-800 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <a
+              href="/QRISkantinalhidayah.jpeg"
+              download="QRIS_Kantin_Al_Hidayah.jpeg"
+              className="w-full max-w-md mx-auto py-3 px-4 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white font-bold text-sm flex items-center justify-center gap-2 rounded-none shadow-md transition-colors cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>Simpan QRIS</span>
+            </a>
           </div>
         </div>
       )}

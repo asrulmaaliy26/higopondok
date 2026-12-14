@@ -16,6 +16,19 @@ import { buildDefaultGreetingWaText } from '../../lib/phoneUtils';
 import ThermalReceiptModal from '../../components/receipt/ThermalReceiptModal';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 
+function FilePreviewThumb({ file, alt }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    if (!file) return undefined;
+    const objUrl = URL.createObjectURL(file);
+    setUrl(objUrl);
+    return () => URL.revokeObjectURL(objUrl);
+  }, [file]);
+
+  if (!url) return null;
+  return <img src={url} alt={alt} className="w-full h-full object-cover" />;
+}
+
 function getWeeksInMonth(year, month) {
   const weeks = [];
   const firstDay = new Date(year, month, 1);
@@ -122,6 +135,31 @@ export default function Pembayaran() {
 
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
+  const [inlineProofFilesByGroup, setInlineProofFilesByGroup] = useState({});
+
+  const handleInlineFileSelection = async (groupKey, fileList) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+
+    setIsCompressing(true);
+    const toastId = toast.loading('Memproses & mengompresi foto...');
+    try {
+      const compressed = await compressImageFiles(files);
+      setInlineProofFilesByGroup((prev) => ({
+        ...prev,
+        [groupKey]: [...(prev[groupKey] || []), ...compressed],
+      }));
+      toast.success(`${compressed.length} foto berhasil disiapkan`, { id: toastId });
+    } catch (err) {
+      setInlineProofFilesByGroup((prev) => ({
+        ...prev,
+        [groupKey]: [...(prev[groupKey] || []), ...files],
+      }));
+      toast.dismiss(toastId);
+    } finally {
+      setIsCompressing(false);
+    }
+  };
 
   const handleFileSelection = async (fileList) => {
     const files = Array.from(fileList || []);
@@ -309,10 +347,6 @@ export default function Pembayaran() {
   });
 
   const handleCancelOrder = (order) => {
-    if (order && !isPaymentTime(order)) {
-      toast.error(`Toko '${order.canteen?.name || 'Toko'}' saat ini sedang tutup. Anda tidak dapat membatalkan pesanan di luar jam buka toko.`);
-      return;
-    }
     const orderId = typeof order === 'object' ? order.id : order;
     if (window.confirm('Apakah Anda yakin ingin membatalkan pesanan ini?')) {
       cancelMutation.mutate(orderId);
@@ -322,14 +356,6 @@ export default function Pembayaran() {
   const handleCancelGroup = async (orders) => {
     const pendingOrders = orders.filter(o => o.status === 'pending');
     if (pendingOrders.length === 0) return;
-
-    // Cegah pembatalan jika ada toko yang tutup / di luar jam operasional
-    const closedCanteens = getClosedCanteensInfo(pendingOrders) || [];
-    if (closedCanteens.length > 0) {
-      const names = closedCanteens.map(c => c.name).join(', ');
-      toast.error(`Toko (${names}) saat ini sedang tutup. Anda tidak dapat membatalkan pesanan di luar jam operasional toko buka.`);
-      return;
-    }
 
     if (window.confirm(`Apakah Anda yakin ingin membatalkan pesanan ${pendingOrders.length > 1 ? `seluruh (${pendingOrders.length}) toko ini` : 'ini'}?`)) {
       for (const o of pendingOrders) {
@@ -377,6 +403,7 @@ export default function Pembayaran() {
       setShowPaymentProofModal(false);
       setPaymentProofFiles([]);
       setActiveOrderForPaymentProof(null);
+      setInlineProofFilesByGroup({});
 
       // Trigger sinkronisasi otomatis di latar belakang saat AI selesai memproses struk
       setTimeout(() => {
@@ -391,6 +418,23 @@ export default function Pembayaran() {
     onError: (err) => {
       toast.error(err.response?.data?.message || 'Gagal mengunggah bukti transfer. Silakan periksa koneksi dan coba lagi.');
     }
+  });
+
+  const deletePaymentProofMutation = useMutation({
+    mutationFn: async ({ orderId, path = null, clearAll = true }) => {
+      const res = await api.delete(`/orders/${orderId}/payment-proof`, {
+        data: { path, clear_all: clearAll },
+      });
+      return res.data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries(['user_orders']);
+      queryClient.invalidateQueries(['orders']);
+      toast.success(data?.message || 'Bukti transfer dihapus. Silakan unggah ulang bukti yang benar.');
+    },
+    onError: (err) => {
+      toast.error(err.response?.data?.message || 'Gagal menghapus bukti transfer.');
+    },
   });
 
   // Mutation Update Order Notes / Pesan untuk Santri
@@ -1046,10 +1090,89 @@ export default function Pembayaran() {
                 return Array.from(new Set(parts)).join(' • ');
               };
 
+              if (group.overallStatus === 'cancelled') {
+                const summaryItemsText = singleOrder.is_custom
+                  ? (singleOrder.custom_notes || 'Pesanan Khusus')
+                  : group.orders
+                      .flatMap((o) => (o.items || []).map((it) => `${it.quantity}x ${it.product?.name || 'Produk'}`))
+                      .join(', ');
+
+                return (
+                  <div
+                    key={cardKey}
+                    className="bg-gray-50/80 dark:bg-gray-900/60 p-2 rounded-none border border-gray-200 dark:border-gray-800 opacity-85 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1 flex items-center gap-1.5 text-[11px]">
+                        <Store className="w-3 h-3 text-gray-400 shrink-0" />
+                        <span className="font-bold text-gray-700 dark:text-gray-300 truncate">
+                          {isMulti ? `${group.orders.length} Toko` : (singleOrder.canteen?.name || 'Kantin')}
+                        </span>
+                        <span className="text-[10px] text-gray-400 font-mono shrink-0">
+                          {group.checkoutId ? `#${group.checkoutId}` : `#ORD-${singleOrder.id}`}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className={`px-1.5 py-0.5 rounded-none text-[9px] font-bold border ${orderBadge.cls}`}>
+                          {orderBadge.label}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleOrderDetails(cardKey)}
+                          className="text-[10px] font-bold text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200 cursor-pointer"
+                        >
+                          {isExpanded ? 'Tutup ⌃' : 'Detail ⌄'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                      <span className="text-gray-500 dark:text-gray-400 truncate flex-1">
+                        {summaryItemsText || 'Pesanan dibatalkan'}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono font-bold text-gray-600 dark:text-gray-300 line-through">
+                          Rp {Math.round(group.grandTotal).toLocaleString('id-ID')}
+                        </span>
+                        <Link
+                          to="/dashboard/kantin"
+                          className="px-1.5 py-0.5 bg-green-600 hover:bg-green-700 text-white font-bold text-[9.5px] rounded-none"
+                        >
+                          Pesan Ulang
+                        </Link>
+                      </div>
+                    </div>
+
+                    {isExpanded && (
+                      <div className="pt-1.5 border-t border-gray-200 dark:border-gray-800 space-y-1 text-[10.5px] text-gray-600 dark:text-gray-400">
+                        <div className="flex items-center justify-between text-[10px] text-gray-500">
+                          <span>👤 {singleOrder?.recipient_santri_name || '-'} ({singleOrder?.recipient_santri_room || group.delivery_location || '-'})</span>
+                          <span>{new Date(group.created_at).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}</span>
+                        </div>
+                        {group.orders.map((o) =>
+                          o.is_custom ? (
+                            <div key={o.id} className="text-purple-700 dark:text-purple-300">
+                              ✨ {o.custom_notes || 'Pesanan Khusus'}
+                            </div>
+                          ) : (
+                            (o.items || []).map((it) => (
+                              <div key={it.id} className="flex justify-between gap-2">
+                                <span className="truncate">{it.quantity}x {it.product?.name}</span>
+                                <span className="font-mono shrink-0">Rp {Math.round(parseFloat(it.subtotal)).toLocaleString('id-ID')}</span>
+                              </div>
+                            ))
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
               return (
                 <div 
                   key={cardKey} 
-                  className={`bg-white dark:bg-gray-900 p-3 sm:p-3.5 rounded-none border shadow-2xs hover:shadow-xs transition-all space-y-2.5 ${
+                  className={`bg-white dark:bg-gray-900 p-2 sm:p-2.5 rounded-none border shadow-2xs hover:shadow-xs transition-all space-y-1.5 ${
                     isTeacherGroup 
                       ? 'border-indigo-400 dark:border-indigo-600 ring-1 ring-indigo-400/30' 
                       : 'border-gray-200 dark:border-gray-800 hover:border-green-400 dark:hover:border-green-600'
@@ -1057,24 +1180,22 @@ export default function Pembayaran() {
                 >
                   {/* Priority strip for teacher group */}
                   {isTeacherGroup && (
-                    <div className="bg-gradient-to-r from-indigo-700 to-purple-700 text-white px-2.5 py-0.5 rounded-none flex items-center gap-1.5 -mx-3 sm:-mx-3.5 -mt-3 sm:-mt-3.5 mb-1 text-[10px] font-black tracking-tight">
+                    <div className="bg-gradient-to-r from-indigo-700 to-purple-700 text-white px-2 py-0.5 rounded-none flex items-center gap-1.5 -mx-2 sm:-mx-2.5 -mt-2 sm:-mt-2.5 mb-1 text-[9.5px] font-black tracking-tight">
                       <span>⚡ PESANAN PRIORITAS • GURU / STAFF YAYASAN</span>
                     </div>
                   )}
 
-                  {/* Header: Canteen, ID, Date, & Status Badges (Gojek Style) */}
-                  <div className="flex justify-between items-start gap-2 pb-2 border-b border-gray-100 dark:border-gray-800">
-                    <div className="min-w-0 flex-1">
-                      {/* Merchant Title */}
-                      <div className="flex items-center gap-1.5 min-w-0">
+                  {/* Header: Canteen, ID, Date, & Status Badges */}
+                  <div className="flex justify-between items-start gap-1.5 pb-1.5 border-b border-gray-100 dark:border-gray-800">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1 min-w-0">
                         <Store className="w-3.5 h-3.5 text-green-600 dark:text-green-400 shrink-0" />
-                        <h3 className="font-extrabold text-sm sm:text-base text-gray-900 dark:text-white truncate">
+                        <h3 className="font-extrabold text-xs sm:text-sm text-gray-900 dark:text-white truncate">
                           {isMulti ? `${group.orders.length} Toko Pesanan` : (singleOrder.canteen?.name || 'Kantin')}
                         </h3>
                       </div>
 
-                      {/* Order ID & Date Line */}
-                      <div className="flex items-center gap-1.5 text-[11px] text-gray-400 dark:text-gray-500 mt-0.5 font-mono">
+                      <div className="flex items-center gap-1 text-[10px] text-gray-400 dark:text-gray-500 font-mono">
                         <span className="font-semibold text-gray-600 dark:text-gray-300">
                           {group.checkoutId ? `#${group.checkoutId}` : `#ORD-${singleOrder.id}`}
                         </span>
@@ -1082,32 +1203,33 @@ export default function Pembayaran() {
                         <span>{new Date(group.created_at).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}</span>
                       </div>
 
-                      {/* Location & Santri Chip */}
-                      {singleOrder?.recipient_santri_name && (
-                        <div className="flex items-center gap-1 mt-1 text-[10px] text-gray-600 dark:text-gray-300">
-                          <span>👤</span>
-                          <span className="font-bold text-gray-800 dark:text-gray-200">
-                            {singleOrder.recipient_santri_name}
-                          </span>
-                        </div>
-                      )}
-                      {group.delivery_location && (
-                        <div className="flex items-center gap-1 mt-1 text-[10px] text-gray-500">
-                          <span>📍</span>
-                          <span>{isTeacherGroup ? 'Ruang Guru:' : 'Kamar:'}</span>
-                          <span className="font-mono font-bold text-gray-800 dark:text-gray-200 px-1 py-0.2 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
-                            {singleOrder?.recipient_santri_room || group.delivery_location}
-                          </span>
+                      {(singleOrder?.recipient_santri_name || group.delivery_location) && (
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-gray-600 dark:text-gray-300">
+                          {singleOrder?.recipient_santri_name && (
+                            <span className="flex items-center gap-0.5 font-bold text-gray-800 dark:text-gray-200 truncate">
+                              <span>👤</span>
+                              <span className="truncate">{singleOrder.recipient_santri_name}</span>
+                            </span>
+                          )}
+                          {group.delivery_location && (
+                            <span className="flex items-center gap-0.5 text-gray-500 shrink-0">
+                              <span>📍</span>
+                              <span>{isTeacherGroup ? 'Ruang:' : 'Kamar:'}</span>
+                              <span className="font-mono font-bold text-gray-800 dark:text-gray-200 px-1 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
+                                {singleOrder?.recipient_santri_room || group.delivery_location}
+                              </span>
+                            </span>
+                          )}
                         </div>
                       )}
                     </div>
 
                     {/* Status Badges */}
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <span className={`px-2 py-0.5 rounded-none text-[10px] font-bold border ${orderBadge.cls}`}>
+                    <div className="flex flex-col items-end gap-0.5 shrink-0">
+                      <span className={`px-1.5 py-0.5 rounded-none text-[9.5px] font-bold border ${orderBadge.cls}`}>
                         {orderBadge.label}
                       </span>
-                      <span className={`px-2 py-0.5 rounded-none text-[10px] font-bold border ${paymentBadge.cls}`}>
+                      <span className={`px-1.5 py-0.5 rounded-none text-[9.5px] font-bold border ${paymentBadge.cls}`}>
                         {paymentBadge.label}
                       </span>
                     </div>
@@ -1122,41 +1244,41 @@ export default function Pembayaran() {
                     const step3Done = st === 'completed';
                     const step4Done = st === 'completed';
                     return (
-                      <div className="bg-gray-50/90 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-800 p-2 rounded-none space-y-1.5">
-                        <div className="grid grid-cols-4 gap-1 text-center text-[9.5px] font-bold">
-                          <div className="flex flex-col items-center gap-0.5">
-                            <div className="w-5 h-5 flex items-center justify-center bg-green-600 text-white rounded-none">
-                              <CheckCircle className="w-3 h-3" />
+                      <div className="bg-gray-50/90 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-800 p-1.5 rounded-none space-y-1">
+                        <div className="grid grid-cols-4 gap-1 text-[9px] font-bold">
+                          <div className="flex items-center justify-center gap-1">
+                            <div className="w-4 h-4 flex items-center justify-center bg-green-600 text-white rounded-none shrink-0">
+                              <CheckCircle className="w-2.5 h-2.5" />
                             </div>
-                            <span className="text-green-700 dark:text-green-400 leading-tight">Diterima</span>
+                            <span className="text-green-700 dark:text-green-400 truncate">Diterima</span>
                           </div>
-                          <div className="flex flex-col items-center gap-0.5">
-                            <div className={`w-5 h-5 flex items-center justify-center rounded-none ${step2Done ? 'bg-green-600 text-white' : 'bg-gray-200 dark:bg-gray-700 text-gray-500'}`}>
-                              <Store className="w-3 h-3" />
+                          <div className="flex items-center justify-center gap-1">
+                            <div className={`w-4 h-4 flex items-center justify-center rounded-none shrink-0 ${step2Done ? 'bg-green-600 text-white' : 'bg-gray-200 dark:bg-gray-700 text-gray-500'}`}>
+                              <Store className="w-2.5 h-2.5" />
                             </div>
-                            <span className={`${step2Done ? 'text-green-700 dark:text-green-400' : 'text-gray-400'} leading-tight`}>Disiapkan</span>
+                            <span className={`${step2Done ? 'text-green-700 dark:text-green-400' : 'text-gray-400'} truncate`}>Disiapkan</span>
                           </div>
-                          <div className="flex flex-col items-center gap-0.5">
-                            <div className={`w-5 h-5 flex items-center justify-center rounded-none ${step3Done ? 'bg-green-600 text-white' : step3Active ? 'bg-amber-500 text-white animate-pulse' : 'bg-gray-200 dark:bg-gray-700 text-gray-500'}`}>
-                              <Bike className="w-3 h-3" />
+                          <div className="flex items-center justify-center gap-1">
+                            <div className={`w-4 h-4 flex items-center justify-center rounded-none shrink-0 ${step3Done ? 'bg-green-600 text-white' : step3Active ? 'bg-amber-500 text-white animate-pulse' : 'bg-gray-200 dark:bg-gray-700 text-gray-500'}`}>
+                              <Bike className="w-2.5 h-2.5" />
                             </div>
-                            <span className={`${step3Done ? 'text-green-700 dark:text-green-400' : step3Active ? 'text-amber-700 dark:text-amber-400' : 'text-gray-400'} leading-tight`}>
+                            <span className={`${step3Done ? 'text-green-700 dark:text-green-400' : step3Active ? 'text-amber-700 dark:text-amber-400' : 'text-gray-400'} truncate`}>
                               Antar Malam
                             </span>
                           </div>
-                          <div className="flex flex-col items-center gap-0.5">
-                            <div className={`w-5 h-5 flex items-center justify-center rounded-none ${step4Done ? 'bg-green-600 text-white' : 'bg-gray-200 dark:bg-gray-700 text-gray-500'}`}>
-                              <PackageCheck className="w-3 h-3" />
+                          <div className="flex items-center justify-center gap-1">
+                            <div className={`w-4 h-4 flex items-center justify-center rounded-none shrink-0 ${step4Done ? 'bg-green-600 text-white' : 'bg-gray-200 dark:bg-gray-700 text-gray-500'}`}>
+                              <PackageCheck className="w-2.5 h-2.5" />
                             </div>
-                            <span className={`${step4Done ? 'text-green-700 dark:text-green-400' : 'text-gray-400'} leading-tight`}>Sampai</span>
+                            <span className={`${step4Done ? 'text-green-700 dark:text-green-400' : 'text-gray-400'} truncate`}>Sampai</span>
                           </div>
                         </div>
 
                         {st !== 'completed' && (
-                          <div className="text-[10px] text-amber-800 dark:text-amber-300 bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 px-2 py-1 leading-snug flex items-start gap-1.5">
-                            <Clock className="w-3 h-3 shrink-0 mt-0.5 text-amber-600" />
+                          <div className="text-[9.5px] text-amber-800 dark:text-amber-300 bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 px-1.5 py-0.5 leading-tight flex items-center gap-1">
+                            <Clock className="w-2.5 h-2.5 shrink-0 text-amber-600" />
                             <span>
-                              <strong>Jadwal Pengantaran Asrama:</strong> Kurir bergerak setelah Maghrib &amp; membagikan paket ke kamar santri kisaran pukul <strong>20.00 – 21.00 WIB</strong> setelah kegiatan belajar malam selesai.
+                              <strong>Antar Bakda Maghrib:</strong> Kurir membagikan paket ke kamar santri pukul <strong>20.00 – 21.00 WIB</strong>.
                             </span>
                           </div>
                         )}
@@ -1165,7 +1287,7 @@ export default function Pembayaran() {
                   })()}
 
                   {/* Items List (Compact & Clean) */}
-                  <div className="py-1 space-y-1">
+                  <div className="py-0.5 space-y-0.5">
                     {isMulti ? (
                       group.orders.map((order, oIdx) => (
                         <div key={order.id} className="pb-1.5 mb-1.5 border-b border-gray-100 dark:border-gray-800/80 last:border-b-0 last:mb-0">
@@ -1203,23 +1325,23 @@ export default function Pembayaran() {
                         </div>
                       ))
                     ) : singleOrder.is_custom ? (
-                      <div className="p-2.5 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/60 rounded-none space-y-1.5">
+                      <div className="p-2 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/60 rounded-none space-y-1">
                         <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1">
-                            <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                          <span className="text-[10.5px] font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1">
+                            <Sparkles className="w-3 h-3 text-purple-600 dark:text-purple-400" />
                             Pesanan Khusus / Titip Beli
                           </span>
                           {parseFloat(singleOrder.total_price) === 0 ? (
-                            <span className="text-[10px] px-1.5 py-0.5 bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200 font-bold border border-amber-300">
+                            <span className="text-[9.5px] px-1.5 py-0.5 bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200 font-bold border border-amber-300">
                               ⏳ Menunggu Harga Toko
                             </span>
                           ) : (
-                            <span className="text-[10px] px-1.5 py-0.5 bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-green-200 font-bold border border-green-300">
+                            <span className="text-[9.5px] px-1.5 py-0.5 bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-green-200 font-bold border border-green-300">
                               ✅ Harga Ditetapkan
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-gray-800 dark:text-gray-200 whitespace-pre-line font-medium leading-relaxed">
+                        <p className="text-[11px] text-gray-800 dark:text-gray-200 whitespace-pre-line font-medium leading-snug">
                           {singleOrder.custom_notes || 'Pesanan Khusus'}
                         </p>
                         {Array.isArray(singleOrder.custom_items) && singleOrder.custom_items.length > 0 && (
@@ -1283,7 +1405,7 @@ export default function Pembayaran() {
                         <button
                           type="button"
                           onClick={() => handleOpenEditPesan(group, singleOrder, '')}
-                          className="w-full py-1.5 px-2.5 border border-dashed border-emerald-400 dark:border-emerald-700/80 bg-emerald-50/50 hover:bg-emerald-100/60 dark:bg-emerald-950/20 dark:hover:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 rounded-none text-xs font-semibold flex items-center justify-between gap-1 my-1 transition-all cursor-pointer shadow-2xs"
+                          className="w-full py-1 px-2 border border-dashed border-emerald-400 dark:border-emerald-700/80 bg-emerald-50/50 hover:bg-emerald-100/60 dark:bg-emerald-950/20 dark:hover:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 rounded-none text-[10.5px] font-semibold flex items-center justify-between gap-1 my-0.5 transition-all cursor-pointer shadow-2xs"
                           title="Tulis pesan atau kata semangat untuk santri"
                         >
                           <span className="flex items-center gap-1.5 text-[10.5px]">
@@ -1480,32 +1602,52 @@ export default function Pembayaran() {
                                     const closedCanteens = getClosedCanteensInfo(group.orders) || [];
                                     const isAllOpen = closedCanteens.length === 0;
                                     return (
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          if (!isAllOpen) {
-                                            toast.error(`Toko sedang tutup. Silakan upload bukti pembayaran besok saat toko buka (${closedCanteens.map(c => `${c.name}: ${c.hours}`).join(', ')})`);
-                                            return;
-                                          }
-                                          setActiveOrderForPaymentProof({
-                                            id: singleOrder.id,
-                                            checkoutId: group.checkoutId,
-                                            total_price: group.grandTotal,
-                                            displayId: group.checkoutId || `#${singleOrder.id}`,
-                                            canteenCount: group.orders.length
-                                          });
-                                          setShowPaymentProofModal(true);
-                                        }}
-                                        className={`px-1.5 py-0.5 rounded-none text-[10px] font-bold transition-colors ${
-                                          isAllOpen 
-                                            ? 'bg-green-600 text-white hover:bg-green-700' 
-                                            : 'bg-gray-300 dark:bg-gray-700 text-gray-500 cursor-not-allowed'
-                                        }`}
-                                        title={isAllOpen ? "Tambah bukti transfer" : "Toko tutup (upload besok)"}
-                                      >
-                                        +
-                                      </button>
+                                      <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (!isAllOpen) {
+                                              toast.error(`Toko sedang tutup. Silakan upload bukti pembayaran besok saat toko buka (${closedCanteens.map(c => `${c.name}: ${c.hours}`).join(', ')})`);
+                                              return;
+                                            }
+                                            setActiveOrderForPaymentProof({
+                                              id: singleOrder.id,
+                                              checkoutId: group.checkoutId,
+                                              total_price: group.grandTotal,
+                                              displayId: group.checkoutId || `#${singleOrder.id}`,
+                                              canteenCount: group.orders.length
+                                            });
+                                            setShowPaymentProofModal(true);
+                                          }}
+                                          className={`px-1.5 py-0.5 rounded-none text-[10px] font-bold transition-colors cursor-pointer ${
+                                            isAllOpen 
+                                              ? 'bg-green-600 text-white hover:bg-green-700' 
+                                              : 'bg-gray-300 dark:bg-gray-700 text-gray-500 cursor-not-allowed'
+                                          }`}
+                                          title={isAllOpen ? "Tambah / upload bukti transfer lagi" : "Toko tutup (upload besok)"}
+                                        >
+                                          + Upload
+                                        </button>
+                                        {isAllOpen && (
+                                          <button
+                                            type="button"
+                                            disabled={deletePaymentProofMutation.isPending}
+                                            onClick={() => {
+                                              if (window.confirm('Hapus bukti transfer yang sudah diunggah agar bisa upload ulang?')) {
+                                                deletePaymentProofMutation.mutate({
+                                                  orderId: singleOrder.id,
+                                                  clearAll: true,
+                                                });
+                                              }
+                                            }}
+                                            className="px-1.5 py-0.5 rounded-none text-[10px] font-bold bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-950/60 dark:hover:bg-red-900/60 dark:text-red-300 border border-red-300 dark:border-red-800 flex items-center gap-0.5 transition-colors cursor-pointer disabled:opacity-50"
+                                            title="Hapus bukti salah & upload ulang"
+                                          >
+                                            <Trash2 className="w-2.5 h-2.5" />
+                                            <span>Hapus</span>
+                                          </button>
+                                        )}
+                                      </div>
                                     );
                                   })()
                                 )}
@@ -1538,50 +1680,216 @@ export default function Pembayaran() {
 
                           return (
                             <div className="space-y-1.5 pt-1">
-                              {isAllOpen ? (
-                                <div className="space-y-1.5">
-                                  <button 
-                                    type="button"
-                                    onClick={() => {
-                                      setActiveOrderForPaymentProof({
-                                        id: singleOrder.id,
-                                        checkoutId: group.checkoutId,
-                                        total_price: group.grandTotal,
-                                        displayId: group.checkoutId || `#${singleOrder.id}`,
-                                        canteenCount: group.orders.length
-                                      });
-                                      setShowPaymentProofModal(true);
-                                    }}
-                                    className="w-full flex items-center justify-between py-2 px-2.5 bg-green-600 hover:bg-green-700 text-white rounded-none transition-all font-bold text-xs shadow-xs active:scale-[0.99] cursor-pointer"
-                                  >
-                                  <span className="flex items-center gap-1.5 truncate">
-                                    <Camera className="w-3.5 h-3.5 shrink-0" />
-                                    <span className="truncate">
-                                      {isMulti ? `Upload Bukti Pembayaran (${group.orders.length} Toko)` : 'Upload Bukti Pembayaran'}
-                                    </span>
-                                  </span>
-                                  <span className="font-mono text-[11px] font-black shrink-0 ml-2">
-                                    Rp {Math.round(group.grandTotal).toLocaleString('id-ID')} ➔
-                                  </span>
-                                </button>
-                                  {walletBalance >= group.grandTotal && (
-                                    <button
-                                      type="button"
-                                      disabled={payWithWalletMutation.isPending}
-                                      onClick={() => payWithWalletMutation.mutate({ checkoutId: group.checkoutId, orderId: singleOrder.id })}
-                                      className="w-full flex items-center justify-between py-2 px-2.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-400 dark:border-emerald-700 rounded-none font-bold text-xs cursor-pointer disabled:opacity-50"
-                                    >
-                                      <div className="flex items-center gap-1.5">
-                                        <Wallet className="w-3.5 h-3.5 text-emerald-600" />
-                                        <span>{payWithWalletMutation.isPending ? 'Memproses...' : 'Bayar Instan Pakai Higo Wallet'}</span>
+                              {isAllOpen ? (() => {
+                                const inlineFiles = inlineProofFilesByGroup[group.key] || [];
+                                return (
+                                  <div className="space-y-1.5">
+                                    <div className="border border-green-500/70 dark:border-green-700 bg-green-50/40 dark:bg-green-950/20 p-2 rounded-none space-y-1.5">
+                                      <input
+                                        id={`inline-file-${group.key}`}
+                                        type="file"
+                                        accept="image/*,image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,.jpg,.jpeg,.png,.webp,.pdf"
+                                        multiple
+                                        disabled={isCompressing}
+                                        onChange={(e) => {
+                                          handleInlineFileSelection(group.key, e.target.files);
+                                          e.target.value = '';
+                                        }}
+                                        className="hidden"
+                                      />
+                                      <input
+                                        id={`inline-camera-${group.key}`}
+                                        type="file"
+                                        accept="image/*"
+                                        capture="environment"
+                                        disabled={isCompressing}
+                                        onChange={(e) => {
+                                          handleInlineFileSelection(group.key, e.target.files);
+                                          e.target.value = '';
+                                        }}
+                                        className="hidden"
+                                      />
+
+                                      {/* Baris Utama Kompak: Kiri QRIS, Kanan Nominal + Kamera/Galeri */}
+                                      <div className="flex items-stretch gap-2">
+                                        {/* Kiri: QRIS Mini Klik untuk Fullscreen */}
+                                        <div
+                                          onClick={() => setShowQrisPreviewModal(true)}
+                                          className="shrink-0 border border-dashed border-green-500 dark:border-green-600 p-1 rounded-none bg-white cursor-pointer group flex flex-col items-center justify-center"
+                                          title="Klik untuk memperbesar QRIS"
+                                        >
+                                          <img
+                                            src="/QRISkantinalhidayah.jpeg"
+                                            alt="QRIS Pembayaran"
+                                            className="w-20 h-20 sm:w-24 sm:h-24 object-contain group-hover:scale-105 transition-transform rounded-none"
+                                          />
+                                          <span className="text-[9px] font-bold text-green-700 leading-tight mt-0.5">
+                                            🔍 Perbesar
+                                          </span>
+                                        </div>
+
+                                        {/* Kanan: Nominal + Salin + Upload Kamera/Galeri */}
+                                        <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5">
+                                          <div className="flex items-center justify-between gap-1 flex-wrap">
+                                            <div className="min-w-0">
+                                              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-none">
+                                                Scan QRIS sebesar:
+                                              </p>
+                                              <p className="text-base sm:text-lg font-black text-green-600 dark:text-green-400 font-mono leading-tight">
+                                                Rp {Math.round(group.grandTotal).toLocaleString('id-ID')}
+                                              </p>
+                                            </div>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                navigator.clipboard?.writeText(String(Math.round(group.grandTotal)));
+                                                toast.success('Nominal Rp ' + Math.round(group.grandTotal).toLocaleString('id-ID') + ' disalin!');
+                                              }}
+                                              className="px-1.5 py-1 text-[10px] bg-green-50 hover:bg-green-100 text-green-700 dark:bg-green-950/80 dark:text-green-300 border border-green-300 dark:border-green-800 rounded-none cursor-pointer flex items-center gap-1 font-bold active:scale-95 shrink-0"
+                                              title="Salin Nominal Tagihan"
+                                            >
+                                              <Copy className="w-2.5 h-2.5" />
+                                              <span>Salin</span>
+                                            </button>
+                                          </div>
+
+                                          <div className="space-y-1">
+                                            <div className="flex items-center justify-between gap-1">
+                                              <span className="text-[10.5px] font-bold text-gray-800 dark:text-gray-200">
+                                                Upload Bukti Transfer <span className="text-red-500">*</span>
+                                              </span>
+                                              <span className="text-[9px] text-emerald-600 dark:text-emerald-400">
+                                                JPG/PNG/PDF
+                                              </span>
+                                            </div>
+
+                                            <div className="grid grid-cols-2 gap-1.5">
+                                              <button
+                                                type="button"
+                                                disabled={isCompressing || uploadPaymentProofMutation.isPending}
+                                                onClick={() => document.getElementById(`inline-camera-${group.key}`)?.click()}
+                                                className="flex items-center justify-center gap-1.5 py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-none font-bold text-[10.5px] active:scale-98 transition-all cursor-pointer disabled:opacity-50"
+                                              >
+                                                <Camera className="w-3.5 h-3.5 shrink-0" />
+                                                <span>Kamera</span>
+                                              </button>
+
+                                              <button
+                                                type="button"
+                                                disabled={isCompressing || uploadPaymentProofMutation.isPending}
+                                                onClick={() => document.getElementById(`inline-file-${group.key}`)?.click()}
+                                                className="flex items-center justify-center gap-1.5 py-1.5 px-2 bg-white hover:bg-green-50 dark:bg-gray-900 dark:hover:bg-green-950/40 text-green-700 dark:text-green-300 border border-green-500 dark:border-green-700 rounded-none font-bold text-[10.5px] active:scale-98 transition-all cursor-pointer disabled:opacity-50"
+                                              >
+                                                <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                                                <span>Galeri / File</span>
+                                              </button>
+                                            </div>
+                                          </div>
+                                        </div>
                                       </div>
-                                      <span className="font-mono text-[10px]">
-                                        Saldo: Rp {Math.round(walletBalance).toLocaleString('id-ID')}
-                                      </span>
-                                    </button>
-                                  )}
-                                </div>
-                              ) : (
+
+                                      {/* Preview & Tombol Submit (muncul hanya jika berkas sudah dipilih) */}
+                                      <div>
+
+                                        {inlineFiles.length > 0 && (
+                                          <div className="space-y-2 pt-1">
+                                            <p className="text-[11px] font-bold text-gray-700 dark:text-gray-300">
+                                              Berkas Dipilih ({inlineFiles.length}):
+                                            </p>
+                                            <div className="grid grid-cols-2 gap-2">
+                                              {inlineFiles.map((file, idx) => {
+                                                const isImg = isImageFile(file);
+                                                const isPdf = isPdfFile(file);
+                                                const isHeif = isHeifFile(file);
+                                                return (
+                                                  <div key={idx} className="relative rounded-none overflow-hidden border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-1.5 flex flex-col justify-between">
+                                                    {isImg ? (
+                                                      <div className="aspect-video w-full rounded-none overflow-hidden bg-black/5 mb-1">
+                                                        <FilePreviewThumb file={file} alt={`Preview ${idx + 1}`} />
+                                                      </div>
+                                                    ) : (
+                                                      <div className="aspect-video w-full rounded-none bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800/40 flex flex-col items-center justify-center text-green-600 dark:text-green-400 mb-1">
+                                                        <FileText className="w-5 h-5" />
+                                                        <span className="text-[9.5px] font-mono font-bold mt-0.5 uppercase">
+                                                          {isPdf ? 'PDF' : isHeif ? 'HEIF' : file.name.split('.').pop() || 'FILE'}
+                                                        </span>
+                                                      </div>
+                                                    )}
+                                                    <div className="pr-5">
+                                                      <p className="text-[10.5px] font-semibold text-gray-800 dark:text-gray-200 truncate" title={file.name}>
+                                                        {file.name}
+                                                      </p>
+                                                      <p className="text-[9.5px] text-gray-400">
+                                                        {formatFileSize(file.size)}
+                                                      </p>
+                                                    </div>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setInlineProofFilesByGroup((prev) => ({
+                                                        ...prev,
+                                                        [group.key]: (prev[group.key] || []).filter((_, i) => i !== idx),
+                                                      }))}
+                                                      className="absolute top-1.5 right-1.5 bg-red-600 hover:bg-red-700 text-white p-1 rounded-none shadow-xs z-10 cursor-pointer"
+                                                      title="Hapus berkas ini"
+                                                    >
+                                                      <Trash2 className="w-3 h-3" />
+                                                    </button>
+                                                  </div>
+                                                );
+                                              })}
+                                            </div>
+                                            <button
+                                              type="button"
+                                              disabled={uploadPaymentProofMutation.isPending || isCompressing}
+                                              onClick={() => {
+                                                const formData = new FormData();
+                                                inlineFiles.forEach((file) => {
+                                                  formData.append('proof_of_payment[]', file);
+                                                });
+                                                uploadPaymentProofMutation.mutate({
+                                                  id: singleOrder.id,
+                                                  checkoutId: group.checkoutId,
+                                                  formData,
+                                                });
+                                              }}
+                                              className="w-full py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-none font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+                                            >
+                                              {uploadPaymentProofMutation.isPending ? (
+                                                <>
+                                                  <span className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white border-t-transparent inline-block"></span>
+                                                  <span>Mengunggah ({inlineFiles.length} berkas)...</span>
+                                                </>
+                                              ) : (
+                                                <>
+                                                  <span>Unggah ({inlineFiles.length}) Bukti Pembayaran</span>
+                                                  <CheckCircle className="w-3.5 h-3.5" />
+                                                </>
+                                              )}
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {walletBalance >= group.grandTotal && (
+                                      <button
+                                        type="button"
+                                        disabled={payWithWalletMutation.isPending}
+                                        onClick={() => payWithWalletMutation.mutate({ checkoutId: group.checkoutId, orderId: singleOrder.id })}
+                                        className="w-full flex items-center justify-between py-2 px-2.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-400 dark:border-emerald-700 rounded-none font-bold text-xs cursor-pointer disabled:opacity-50"
+                                      >
+                                        <div className="flex items-center gap-1.5">
+                                          <Wallet className="w-3.5 h-3.5 text-emerald-600" />
+                                          <span>{payWithWalletMutation.isPending ? 'Memproses...' : 'Bayar Instan Pakai Higo Wallet'}</span>
+                                        </div>
+                                        <span className="font-mono text-[10px]">
+                                          Saldo: Rp {Math.round(walletBalance).toLocaleString('id-ID')}
+                                        </span>
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })() : (
                                 <div className="p-2.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800/80 rounded-none text-left space-y-1.5">
                                   <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 font-bold text-xs">
                                     <Clock className="w-3.5 h-3.5 shrink-0 text-amber-600" />
@@ -1646,10 +1954,10 @@ export default function Pembayaran() {
                   )}
 
                   {/* Rincian Biaya & Total (Compact) */}
-                  <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-1.5">
+                  <div className="pt-1.5 border-t border-gray-100 dark:border-gray-800 space-y-1">
                     <button 
                       onClick={() => toggleOrderDetails(cardKey)}
-                      className="w-full flex items-center justify-between text-[11px] text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
+                      className="w-full flex items-center justify-between text-[10.5px] text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
                     >
                       <span className="font-semibold">Rincian Biaya</span>
                       <span className="text-[10px] font-mono font-bold text-gray-600 dark:text-gray-300">
@@ -1701,14 +2009,14 @@ export default function Pembayaran() {
                     </div>
 
                     {/* Action Buttons: Struk, Chat Toko, Chat Kurir */}
-                    <div className="flex flex-wrap gap-1.5 pt-1.5 border-t border-gray-100 dark:border-gray-800">
+                    <div className="flex flex-wrap gap-1 pt-1 border-t border-gray-100 dark:border-gray-800">
                       <button
                         type="button"
                         onClick={() => handleOpenReceipt(group)}
-                        className="flex-1 min-w-[85px] flex items-center justify-center gap-1 py-1.5 px-2 bg-gray-50 hover:bg-gray-100 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-none text-xs font-bold transition-all active:scale-[0.98] cursor-pointer"
+                        className="flex-1 min-w-[80px] flex items-center justify-center gap-1 py-1 px-2 bg-gray-50 hover:bg-gray-100 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-none text-[11px] font-bold transition-all active:scale-[0.98] cursor-pointer"
                         title="Lihat & Cetak Struk Digital"
                       >
-                        <Receipt className="w-3.5 h-3.5 text-green-600 dark:text-green-400" /> 
+                        <Receipt className="w-3 h-3 text-green-600 dark:text-green-400" /> 
                         <span>Struk</span>
                       </button>
 
@@ -1790,38 +2098,17 @@ export default function Pembayaran() {
                       })()}
                     </div>
                     
-                    {/* Cancel Button */}
+                    {/* Cancel Button (Selalu bisa dibatalkan selama status masih pending / belum diproses) */}
                     {allPending && (
                       <div className="pt-1">
-                        {(() => {
-                          const closedCanteens = getClosedCanteensInfo(group.orders) || [];
-                          const isAllOpen = closedCanteens.length === 0;
-
-                          if (!isAllOpen) {
-                            return (
-                              <div className="p-2 bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700/80 text-center rounded-none space-y-0.5">
-                                <p className="text-[11px] font-bold text-gray-700 dark:text-gray-300 flex items-center justify-center gap-1.5">
-                                  <Lock className="w-3.5 h-3.5 text-amber-500" />
-                                  <span>Toko Sedang Tutup</span>
-                                </p>
-                                <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug">
-                                  Pesanan tidak dapat dibatalkan di luar jam operasional toko buka ({closedCanteens.map(c => `${c.name}: ${c.openTime || c.hours}-${c.closeTime || ''} WIB`).join(', ')}).
-                                </p>
-                              </div>
-                            );
-                          }
-
-                          return (
-                            <button 
-                              onClick={() => handleCancelGroup(group.orders)}
-                              disabled={cancelMutation.isPending}
-                              className="w-full flex items-center justify-center gap-1 py-1.5 px-2 bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-900/50 border border-red-200 dark:border-red-800 rounded-none text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
-                            >
-                              <XCircle className="w-3.5 h-3.5" /> 
-                              {cancelMutation.isPending ? 'Membatalkan...' : `Batalkan Pesanan ${isMulti ? `(${group.orders.length} Toko)` : ''}`}
-                            </button>
-                          );
-                        })()}
+                        <button 
+                          onClick={() => handleCancelGroup(group.orders)}
+                          disabled={cancelMutation.isPending}
+                          className="w-full flex items-center justify-center gap-1 py-1.5 px-2 bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-900/50 border border-red-200 dark:border-red-800 rounded-none text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" /> 
+                          {cancelMutation.isPending ? 'Membatalkan...' : `Batalkan Pesanan ${isMulti ? `(${group.orders.length} Toko)` : ''}`}
+                        </button>
                       </div>
                     )}
                   </div>
@@ -2145,99 +2432,96 @@ export default function Pembayaran() {
         document.body
       )}
 
-      {/* MODAL PRATINJAU QRIS RESMI (DEDICATED MODAL) */}
+      {/* MODAL PRATINJAU QRIS RESMI (FULL SCREEN) */}
       {showQrisPreviewModal && typeof document !== 'undefined' && createPortal(
         <div 
-          className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-200"
+          className="fixed inset-0 z-[120] bg-black/95 backdrop-blur-sm flex flex-col animate-in fade-in duration-150"
           onClick={() => setShowQrisPreviewModal(false)}
         >
-          <div 
-            className="w-full max-w-sm bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 shadow-2xl rounded-none flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
+          {/* Header Bar */}
+          <div
+            className="px-3.5 py-2.5 bg-green-700 text-white flex items-center justify-between border-b border-green-800 shrink-0"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header */}
-            <div className="px-3.5 py-2.5 bg-green-700 text-white flex items-center justify-between border-b border-green-800">
-              <div className="flex items-center gap-2">
-                <QrCode className="w-4 h-4 text-green-200" />
-                <h3 className="text-xs font-black uppercase tracking-wider">
+            <div className="flex items-center gap-2 min-w-0">
+              <QrCode className="w-4 h-4 text-green-200 shrink-0" />
+              <div className="min-w-0">
+                <h3 className="text-xs font-black uppercase tracking-wider truncate">
                   QRIS Kantin Al Hidayah
                 </h3>
-              </div>
-              <button 
-                type="button"
-                onClick={() => setShowQrisPreviewModal(false)}
-                className="w-7 h-7 flex items-center justify-center text-white/80 hover:text-white hover:bg-green-800 rounded-none transition-colors cursor-pointer"
-                title="Tutup (Esc)"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Content */}
-            <div className="p-4 flex flex-col items-center text-center space-y-3 bg-white dark:bg-gray-900">
-              <div>
-                <p className="text-xs font-black text-gray-900 dark:text-white uppercase tracking-tight">
-                  KANTIN AL HIDAYAH, EDUKASI
-                </p>
-                <p className="text-[10.5px] text-gray-500 dark:text-gray-400">
+                <p className="text-[10px] text-green-100 truncate">
                   NMID: ID1024343163456 • PPTQ Al-Mannan
                 </p>
               </div>
+            </div>
+            <button 
+              type="button"
+              onClick={() => setShowQrisPreviewModal(false)}
+              className="w-8 h-8 flex items-center justify-center text-white/90 hover:text-white hover:bg-green-800 rounded-none transition-colors cursor-pointer shrink-0"
+              title="Tutup (Esc)"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
 
-              {activeOrderForPaymentProof && (
-                <div className="w-full py-2 px-3 bg-green-50 dark:bg-green-950/50 border border-green-200 dark:border-green-800/60 flex items-center justify-between rounded-none">
-                  <div className="text-left">
-                    <span className="text-[10px] text-green-800 dark:text-green-400 font-semibold uppercase block">
-                      Total Tagihan
-                    </span>
-                    <span className="text-base font-black text-green-700 dark:text-green-300 font-mono">
-                      Rp {parseFloat(activeOrderForPaymentProof.total_price).toLocaleString('id-ID')}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(String(activeOrderForPaymentProof.total_price));
-                      toast.success('Nominal Rp ' + parseFloat(activeOrderForPaymentProof.total_price).toLocaleString('id-ID') + ' disalin!');
-                    }}
-                    className="px-2.5 py-1 bg-green-600 hover:bg-green-700 text-white text-[11px] font-bold rounded-none flex items-center gap-1 shadow-xs cursor-pointer active:scale-95 transition-all"
-                  >
-                    <Copy className="w-3 h-3" />
-                    <span>Salin</span>
-                  </button>
+          {/* Center Full-Screen QRIS Area */}
+          <div
+            className="flex-1 flex flex-col items-center justify-center p-2 sm:p-4 gap-2 overflow-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {activeOrderForPaymentProof && (
+              <div className="w-full max-w-md py-1.5 px-3 bg-green-950/70 border border-green-700 flex items-center justify-between rounded-none shrink-0">
+                <div className="text-left">
+                  <span className="text-[9.5px] text-green-300 font-semibold uppercase block leading-none">
+                    Total Tagihan
+                  </span>
+                  <span className="text-base font-black text-white font-mono">
+                    Rp {parseFloat(activeOrderForPaymentProof.total_price).toLocaleString('id-ID')}
+                  </span>
                 </div>
-              )}
-
-              <div className="p-2 bg-white border-2 border-gray-300 dark:border-gray-600 shadow-inner rounded-none inline-block">
-                <img 
-                  src="/QRISkantinalhidayah.jpeg" 
-                  alt="QRIS Kantin Al Hidayah" 
-                  className="w-64 h-64 sm:w-72 sm:h-72 object-contain rounded-none select-none"
-                />
-              </div>
-
-              <p className="text-[11px] text-gray-600 dark:text-gray-400 leading-snug">
-                Bisa di-scan dari <b>BCA, Mandiri, BRImo, BNI, DANA, GoPay, OVO, ShopeePay</b>, dan seluruh aplikasi m-banking/e-wallet lainnya.
-              </p>
-
-              <div className="w-full grid grid-cols-2 gap-2 pt-1">
-                <a
-                  href="/QRISkantinalhidayah.jpeg"
-                  download="QRIS_Kantin_Al_Hidayah.jpeg"
-                  className="py-2 px-3 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white font-bold text-xs flex items-center justify-center gap-1.5 rounded-none shadow-xs transition-colors cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Simpan QRIS</span>
-                </a>
                 <button
                   type="button"
-                  onClick={() => setShowQrisPreviewModal(false)}
-                  className="py-2 px-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 font-bold text-xs rounded-none border border-gray-300 dark:border-gray-700 transition-colors cursor-pointer"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(String(activeOrderForPaymentProof.total_price));
+                    toast.success('Nominal Rp ' + parseFloat(activeOrderForPaymentProof.total_price).toLocaleString('id-ID') + ' disalin!');
+                  }}
+                  className="px-2.5 py-1 bg-green-600 hover:bg-green-700 text-white text-[11px] font-bold rounded-none flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
                 >
-                  Tutup
+                  <Copy className="w-3 h-3" />
+                  <span>Salin</span>
                 </button>
               </div>
+            )}
+
+            <div className="bg-white p-2 sm:p-3 rounded-none shadow-2xl flex items-center justify-center max-w-full">
+              <img 
+                src="/QRISkantinalhidayah.jpeg" 
+                alt="QRIS Kantin Al Hidayah" 
+                className="w-auto max-w-[92vw] max-h-[72vh] object-contain rounded-none select-none"
+              />
             </div>
+
+            <p className="text-[10.5px] text-gray-300 text-center max-w-md leading-snug px-2">
+              Bisa di-scan dari <b>BCA, Mandiri, BRImo, BNI, DANA, GoPay, OVO, ShopeePay</b>, dan seluruh aplikasi m-banking/e-wallet lainnya.
+              <span className="block text-[9.5px] text-amber-300/90 mt-1">
+                💡 Jika tombol Simpan tidak otomatis mengunduh di HP/WhatsApp Anda, silakan <b>screenshot</b> layar ini.
+              </span>
+            </p>
+          </div>
+
+          {/* Bottom Bar: Hanya Tombol Simpan QRIS */}
+          <div
+            className="p-2.5 sm:p-3 bg-black/80 border-t border-gray-800 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <a
+              href="/QRISkantinalhidayah.jpeg"
+              download="QRIS_Kantin_Al_Hidayah.jpeg"
+              className="w-full max-w-md mx-auto py-3 px-4 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white font-bold text-sm flex items-center justify-center gap-2 rounded-none shadow-md transition-colors cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>Simpan QRIS</span>
+            </a>
           </div>
         </div>,
         document.body
@@ -2398,7 +2682,7 @@ export default function Pembayaran() {
                           <div key={idx} className="relative rounded-none overflow-hidden border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 p-2 flex flex-col justify-between group">
                             {isImg ? (
                               <div className="aspect-video w-full rounded-none overflow-hidden bg-black/5 mb-1.5">
-                                <img src={URL.createObjectURL(file)} alt={`Preview ${idx + 1}`} className="w-full h-full object-cover" />
+                                <FilePreviewThumb file={file} alt={`Preview ${idx + 1}`} />
                               </div>
                             ) : (
                               <div className="aspect-video w-full rounded-none bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800/40 flex flex-col items-center justify-center text-green-600 dark:text-green-400 mb-1.5">

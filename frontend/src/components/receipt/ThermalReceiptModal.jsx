@@ -142,9 +142,10 @@ export const getOrderModalBelanja = (order) => {
 export default function ThermalReceiptModal({
   isOpen,
   onClose,
-  mode = 'single', // 'single' | 'batch'
+  mode = 'single', // 'single' | 'batch' | 'bundle' | 'kitchen'
   order = null,
   orders = [],
+  kitchenData = null,
   courierName = '',
   title = ''
 }) {
@@ -1782,6 +1783,63 @@ export default function ThermalReceiptModal({
                     <p className="thermal-footer font-bold text-black text-xs sm:text-sm">Terima Kasih</p>
                     <p className="text-[11px] sm:text-xs text-gray-800">Semoga Berkah & Bermanfaat</p>
                     <p className="text-[10px] text-gray-500 pt-0.5">*** Higo Pondok ***</p>
+                  </div>
+                </div>
+              )}
+
+              {/* ========================================================================= */}
+              {/* 6. FORMAT THERMAL: REKAP BELANJA TOKO / DAPUR (mode === 'kitchen')        */}
+              {/* ========================================================================= */}
+              {mode === 'kitchen' && kitchenData && (
+                <div className="space-y-2 bg-white text-black">
+                  <div className="text-center pb-2 border-b-2 border-black">
+                    <h2 className="thermal-header-title text-sm sm:text-base font-black uppercase tracking-wider">
+                      REKAP BELANJA: {kitchenData.canteenName}
+                    </h2>
+                    <p className="text-[11px] font-bold text-gray-800 mt-0.5">
+                      Tgl: {kitchenData.dateLabel} | {kitchenData.orderCount} Order | Modal: Rp {formatRupiah(kitchenData.totalCost)}
+                    </p>
+                    {courierName && (
+                      <p className="text-[10px] text-gray-600 mt-0.5">
+                        Kurir: {courierName}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="divide-y divide-dashed divide-gray-400">
+                    {(kitchenData.itemRecapList || []).length === 0 ? (
+                      <div className="text-center py-4 text-gray-500 font-bold text-xs">
+                        Tidak ada item belanja pada daftar ini.
+                      </div>
+                    ) : (
+                      (kitchenData.itemRecapList || []).map((item, idx) => (
+                        <div key={idx} className="py-1.5 space-y-0.5">
+                          <div className="flex items-baseline justify-between gap-1 text-xs font-black">
+                            <span>
+                              [ ] {item.quantity}x {item.name}{' '}
+                              <span className="text-[10px] font-normal text-gray-600">({item.category})</span>
+                            </span>
+                          </div>
+                          {(item.variantsList || []).map((v, vIdx) => (
+                            <div key={vIdx} className="pl-3 space-y-0.5">
+                              <div className="text-[11px] flex justify-between">
+                                <span>- {v.label}</span>
+                                <span className="font-bold">{v.quantity}x</span>
+                              </div>
+                              {(v.customNotesList || []).map((cn, cnIdx) => (
+                                <div key={cnIdx} className="pl-2 text-[10px] font-bold text-gray-800 italic leading-snug">
+                                  ↳ Catatan ({cn.qty}x): "{cn.note}"
+                                </div>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="pt-2 border-t-2 border-dashed border-black text-center text-[10px] text-gray-600">
+                    *** Higo Pondok • Rekap Belanja Toko ***
                   </div>
                 </div>
               )}
