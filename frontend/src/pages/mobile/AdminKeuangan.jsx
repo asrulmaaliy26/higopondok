@@ -1410,17 +1410,21 @@ export default function AdminKeuangan() {
                               {formatRp(summary.total_canteen_profit)}
                             </td>
 
-                            {/* Total Kurir 1 (Faris) */}
-                            <td className="py-2.5 px-2 text-right text-sky-800 dark:text-sky-300 bg-sky-50/40 dark:bg-sky-950/20 border-l border-sky-200/50 dark:border-sky-900/40">
-                              <div>{formatRp(courier1Total?.net_delivery_fee || 0)}</div>
-                              <span className="text-[9.5px] font-normal text-gray-400">{courier1Total?.order_count || 0}x</span>
-                            </td>
-
-                            {/* Total Kurir 2 (Feri) */}
-                            <td className="py-2.5 px-2 text-right text-sky-800 dark:text-sky-300 bg-sky-50/40 dark:bg-sky-950/20 border-x border-sky-200/50 dark:border-sky-900/40">
-                              <div>{formatRp(courier2Total?.net_delivery_fee || 0)}</div>
-                              <span className="text-[9.5px] font-normal text-gray-400">{courier2Total?.order_count || 0}x</span>
-                            </td>
+                            {/* Total Ongkir per Kurir (Dinamis sesuai kolom header) */}
+                            {dynamicCouriers.map((dc) => {
+                              const found = getCourierFromList(courierRecap, dc.courier_id);
+                              const fee = found?.net_delivery_fee ?? found?.delivery_fee ?? dc.net_delivery_fee ?? dc.delivery_fee ?? 0;
+                              const cnt = found?.order_count ?? dc.order_count ?? 0;
+                              return (
+                                <td
+                                  key={`foot-daily-${dc.courier_id}`}
+                                  className="py-2.5 px-2 text-right text-sky-800 dark:text-sky-300 bg-sky-50/40 dark:bg-sky-950/20 border-l border-sky-200/50 dark:border-sky-900/40"
+                                >
+                                  <div>{formatRp(fee)}</div>
+                                  <span className="text-[9.5px] font-normal text-gray-400">{cnt}x</span>
+                                </td>
+                              );
+                            })}
 
                             {/* Total Ongkir Kurir */}
                             <td className="py-2.5 px-2.5 text-right text-sky-900 dark:text-sky-200 bg-sky-50/60 dark:bg-sky-950/30 border-r border-sky-200/50 dark:border-sky-900/40 font-black">
@@ -2163,9 +2167,10 @@ export default function AdminKeuangan() {
                       {expenses.length > 0 && (
                         <tfoot>
                           <tr className="bg-gray-50 dark:bg-gray-800/80 border-t-2 border-gray-300 dark:border-gray-700 font-bold text-xs">
-                            <td colSpan="5" className="py-2 px-2.5 text-right uppercase text-[10.5px] text-gray-600 dark:text-gray-300">
+                            <td colSpan="4" className="py-2 px-2.5 text-right uppercase text-[10.5px] text-gray-600 dark:text-gray-300">
                               Total Pengeluaran Ditampilkan ({expenses.length} item):
                             </td>
+                            <td className="hidden md:table-cell" />
                             <td className="py-2 px-2.5 text-right font-mono font-black text-red-600 dark:text-red-400 whitespace-nowrap">
                               -{formatRp(expenses.reduce((acc, item) => acc + Number(item.amount || 0), 0))}
                             </td>
